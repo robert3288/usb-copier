@@ -100,14 +100,13 @@ Public Class Form1
 
         ' The list rows share extra space as the window grows. Text and buttons
         ' are sized from their content rather than placed at fixed coordinates.
-        Dim window = NewGrid(1, 5)
+        Dim window = NewGrid(1, 4)
         window.Name = "MainLayout"
         window.Dock = DockStyle.Fill
         window.Padding = New Padding(16, 16, 16, 8)
         window.ColumnStyles.Add(New ColumnStyle(SizeType.Percent, 100.0F))
         window.RowStyles.Add(New RowStyle(SizeType.Percent, 47.0F))
         window.RowStyles.Add(New RowStyle(SizeType.Percent, 53.0F))
-        window.RowStyles.Add(New RowStyle(SizeType.AutoSize))
         window.RowStyles.Add(New RowStyle(SizeType.AutoSize))
         window.RowStyles.Add(New RowStyle(SizeType.AutoSize))
         Controls.Add(window)
@@ -181,65 +180,71 @@ Public Class Form1
         destinationLayout.Controls.Add(DestinationCheckedListBox, 0, 1)
         destinationLayout.SetColumnSpan(DestinationCheckedListBox, 5)
 
-        Dim preferences = NewGrid(3, 1)
-        preferences.AutoSize = True
-        preferences.RowStyles.Add(New RowStyle(SizeType.AutoSize))
-        preferences.ColumnStyles.Add(New ColumnStyle(SizeType.AutoSize))
-        preferences.ColumnStyles.Add(New ColumnStyle(SizeType.AutoSize))
-        preferences.ColumnStyles.Add(New ColumnStyle(SizeType.Percent, 100.0F))
-        window.Controls.Add(preferences, 0, 2)
-        ConcurrencyTopLabel.Anchor = AnchorStyles.Left
-        ConcurrencyTopLabel.Margin = New Padding(0, 0, 8, 0)
-        ConcurrencyComboBox.MinimumSize = New Size(68, 0)
-        ConcurrencyComboBox.Anchor = AnchorStyles.Left
-        preferences.Controls.Add(ConcurrencyTopLabel, 0, 0)
-        preferences.Controls.Add(ConcurrencyComboBox, 1, 0)
-        ConfigureButton(AlertButton, "Sound: off", 106)
-        AlertButton.Anchor = AnchorStyles.Left
-        AlertButton.Margin = New Padding(10, 0, 0, 0)
-        ToolTip1.SetToolTip(AlertButton, "Play a sound when the job is finished")
-        preferences.Controls.Add(AlertButton, 2, 0)
-
-        Dim statusLayout = NewGrid(2, 2)
-        statusLayout.AutoSize = True
-        statusLayout.Margin = New Padding(0, 3, 0, 4)
-        statusLayout.ColumnStyles.Add(New ColumnStyle(SizeType.Percent, 100.0F))
-        statusLayout.ColumnStyles.Add(New ColumnStyle(SizeType.AutoSize))
-        statusLayout.RowStyles.Add(New RowStyle(SizeType.AutoSize))
-        statusLayout.RowStyles.Add(New RowStyle(SizeType.AutoSize))
-        ProgressLabel.Margin = New Padding(0, 0, 0, 4)
-        progressMeasure.Margin = New Padding(12, 0, 0, 4)
-        progressMeasure.Anchor = AnchorStyles.Right
-        formatSummary.Margin = New Padding(0, 0, 8, 0)
-        formatSummary.Anchor = AnchorStyles.Left
-        ProgressBar.Dock = DockStyle.Fill
-        ProgressBar.MinimumSize = New Size(0, 16)
-        ProgressBar.Margin = New Padding(0)
-        ProgressBar.Maximum = 1000
-        statusLayout.Controls.Add(ProgressLabel, 0, 0)
-        statusLayout.Controls.Add(progressMeasure, 1, 0)
-        statusLayout.Controls.Add(ProgressBar, 0, 1)
-        statusLayout.SetColumnSpan(ProgressBar, 2)
-        window.Controls.Add(statusLayout, 0, 3)
-
-        Dim operations = NewGrid(4, 1)
-        operations.AutoSize = True
-        operations.RowStyles.Add(New RowStyle(SizeType.AutoSize))
-        operations.ColumnStyles.Add(New ColumnStyle(SizeType.Percent, 100.0F))
-        For index As Integer = 1 To 3
-            operations.ColumnStyles.Add(New ColumnStyle(SizeType.AutoSize))
+        ' Option C: one toolbar row and one compact progress row.
+        Dim toolbar = NewGrid(7, 1)
+        toolbar.AutoSize = True
+        toolbar.RowStyles.Add(New RowStyle(SizeType.AutoSize))
+        For column As Integer = 0 To 6
+            toolbar.ColumnStyles.Add(If(column = 3, New ColumnStyle(SizeType.Percent, 100.0F),
+                                        New ColumnStyle(SizeType.AutoSize)))
         Next
-        ConfigureButton(cancelJobButton, "Cancel", 90)
-        ConfigureButton(formatOnlyButton, "Format Only", 110)
-        ConfigureButton(CopyButton, "Format && Copy", 138)
+        ConcurrencyTopLabel.Anchor = AnchorStyles.Left
+        ConcurrencyTopLabel.Margin = New Padding(0, 0, 6, 0)
+        ConcurrencyComboBox.MinimumSize = New Size(56, 0)
+        ConcurrencyComboBox.Anchor = AnchorStyles.Left
+        ConcurrencyComboBox.Margin = New Padding(0)
+        ConfigureButton(AlertButton, "Sound: off", 94)
+        AlertButton.Anchor = AnchorStyles.Left
+        AlertButton.Margin = New Padding(8, 0, 0, 0)
+        ToolTip1.SetToolTip(AlertButton, "Play a sound when the job is finished")
+        ConfigureButton(cancelJobButton, "Cancel", 75)
+        ConfigureButton(formatOnlyButton, "Format Only", 97)
+        ConfigureButton(CopyButton, "Format && Copy", 123)
         cancelJobButton.Name = "CancelJobButton"
         formatOnlyButton.Name = "FormatOnlyButton"
         cancelJobButton.Enabled = False
-        operations.Controls.Add(formatSummary, 0, 0)
-        operations.Controls.Add(cancelJobButton, 1, 0)
-        operations.Controls.Add(formatOnlyButton, 2, 0)
-        operations.Controls.Add(CopyButton, 3, 0)
-        window.Controls.Add(operations, 0, 4)
+        For Each actionButton As Button In {cancelJobButton, formatOnlyButton, CopyButton}
+            actionButton.Margin = New Padding(6, 0, 0, 0)
+        Next
+        toolbar.Controls.Add(ConcurrencyTopLabel, 0, 0)
+        toolbar.Controls.Add(ConcurrencyComboBox, 1, 0)
+        toolbar.Controls.Add(AlertButton, 2, 0)
+        toolbar.Controls.Add(cancelJobButton, 4, 0)
+        toolbar.Controls.Add(formatOnlyButton, 5, 0)
+        toolbar.Controls.Add(CopyButton, 6, 0)
+        window.Controls.Add(toolbar, 0, 2)
+
+        Dim statusLayout = NewGrid(3, 1)
+        statusLayout.AutoSize = True
+        statusLayout.Margin = New Padding(0, 5, 0, 2)
+        statusLayout.ColumnStyles.Add(New ColumnStyle(SizeType.AutoSize))
+        statusLayout.ColumnStyles.Add(New ColumnStyle(SizeType.Percent, 100.0F))
+        statusLayout.ColumnStyles.Add(New ColumnStyle(SizeType.AutoSize))
+        statusLayout.RowStyles.Add(New RowStyle(SizeType.AutoSize))
+
+        Dim statusText = NewGrid(1, 2)
+        statusText.AutoSize = True
+        statusText.AutoSizeMode = AutoSizeMode.GrowAndShrink
+        statusText.Anchor = AnchorStyles.Left
+        statusText.ColumnStyles.Add(New ColumnStyle(SizeType.AutoSize))
+        statusText.RowStyles.Add(New RowStyle(SizeType.AutoSize))
+        statusText.RowStyles.Add(New RowStyle(SizeType.AutoSize))
+        ProgressLabel.Margin = New Padding(0)
+        formatSummary.Margin = New Padding(0, 2, 0, 0)
+        statusText.Controls.Add(ProgressLabel, 0, 0)
+        statusText.Controls.Add(formatSummary, 0, 1)
+
+        ProgressBar.Anchor = AnchorStyles.Left Or AnchorStyles.Right
+        ProgressBar.MinimumSize = New Size(54, 16)
+        ProgressBar.Height = 16
+        ProgressBar.Margin = New Padding(12, 0, 12, 0)
+        ProgressBar.Maximum = 1000
+        progressMeasure.Margin = New Padding(0)
+        progressMeasure.Anchor = AnchorStyles.Right
+        statusLayout.Controls.Add(statusText, 0, 0)
+        statusLayout.Controls.Add(ProgressBar, 1, 0)
+        statusLayout.Controls.Add(progressMeasure, 2, 0)
+        window.Controls.Add(statusLayout, 0, 3)
 
         AddHandler addFolderButton.Click, AddressOf AddFolder
         AddHandler removeButton.Click, AddressOf RemoveSources

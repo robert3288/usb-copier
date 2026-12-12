@@ -1,4 +1,4 @@
-$ErrorActionPreference = 'Stop'
+﻿$ErrorActionPreference = 'Stop'
 $appPath = Join-Path (Split-Path -Parent $PSScriptRoot) 'usb\bin\Release\usb-copier.exe'
 $formType = [Reflection.Assembly]::LoadFrom($appPath).GetType('usb.Form1', $true)
 $form = [Activator]::CreateInstance($formType)
@@ -35,8 +35,9 @@ function Check-Layout {
     foreach ($group in @(
         @('SourceButton','AddFolderButton','RemoveSourceButton','ClearSourcesButton'),
         @('FileSystemLabel','FileSystemComboBox','LabelLabel','LabelTextBox','RefreshDrivesButton'),
-        @('ProgressLabel','ProgressMeasure','ProgressBar'),
-        @('FormatSummary','CancelJobButton','FormatOnlyButton','CopyButton'))) {
+        @('ProgressLabel','FormatSummary'),
+        @('ProgressMeasure','ProgressBar'),
+        @('ConcurrencyTopLabel','ConcurrencyComboBox','AlertButton','CancelJobButton','FormatOnlyButton','CopyButton'))) {
         for ($i = 0; $i -lt $group.Count; $i++) {
             $a = Find-Control $group[$i]
             for ($k = $i + 1; $k -lt $group.Count; $k++) {
@@ -56,16 +57,24 @@ try {
     $summary = Find-Control 'FormatSummary'
     $summary.Text = 'Drives formatted: 2 of 2'
     $cancel = Find-Control 'CancelJobButton'
-    Check-Layout
-    if ($summary.Parent -ne $cancel.Parent -or $summary.Top -ge $cancel.Bottom -or $summary.Bottom -le $cancel.Top) {
-        throw 'Formatted-drive count does not share the action row.'
-    }
+    $sound = Find-Control 'AlertButton'
+    $status = Find-Control 'ProgressLabel'
     $bar = Find-Control 'ProgressBar'
-    if ($bar.Left -gt 2 -or $bar.Right -lt ($bar.Parent.ClientSize.Width - 2)) {
-        throw 'The progress bar does not span its full row.'
+    $measure = Find-Control 'ProgressMeasure'
+    Check-Layout
+    if ($sound.Parent -ne $cancel.Parent -or $sound.Top -ne $cancel.Top -or $sound.Right -gt $cancel.Left) {
+        throw 'Settings and actions are not on the same toolbar row.'
+    }
+    if ($status.Parent -ne $summary.Parent -or $status.Top -ge $summary.Top -or
+        $status.Parent.Parent -ne $bar.Parent -or $bar.Parent -ne $measure.Parent -or
+        $status.Parent.Right -gt $bar.Left -or $bar.Right -gt $measure.Left) {
+        throw 'Progress bar and byte count are not inline with the status stack.'
     }
     $form.Size = $form.MinimumSize
     Check-Layout
+    $status.Text = 'Copying to D:, E:, and F: · Formatting G:'
+    Check-Layout
+    $status.Text = 'Copying to D: and E:'
     $sourceAtMinimum = (Find-Control 'SourceList').Size
     $destAtMinimum = (Find-Control 'DestinationCheckedListBox').Size
     $form.Size = [Drawing.Size]::new($form.Width + 280, $form.Height + 210)

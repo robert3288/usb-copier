@@ -15,6 +15,9 @@ jobs:
       - name: Test source preflight without formatting any drives
         shell: powershell
         run: ./tests/source-preflight.ps1
+      - name: Check the window layout without starting a USB job
+        shell: powershell
+        run: ./tests/window-layout.ps1
       - name: Upload unsigned test executable (not a release)
         uses: actions/upload-artifact@v4
         with:

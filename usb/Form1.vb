@@ -68,7 +68,6 @@ Public Class Form1
             Return
         End If
 
-        ConfigureControls()
         FileSystemComboBox.SelectedItem = "NTFS"
         ConcurrencyComboBox.SelectedItem = "4"
         ReloadDrives()
@@ -89,43 +88,168 @@ Public Class Form1
         Return False
     End Function
 
+    Public Sub New()
+        InitializeComponent()
+        ConfigureControls()
+    End Sub
+
     Private Sub ConfigureControls()
-        SourceRichTextBox.Visible = False
-        SourceRichTextBox.TabStop = False
-        SourceButton.Text = "Add files"
-        SourceButton.SetBounds(14, 24, 102, 23)
-        ConfigureButton(addFolderButton, "Add folder", 14, 48, 102, 23)
-        ConfigureButton(removeButton, "Remove", 14, 72, 102, 23)
-        ConfigureButton(clearButton, "Clear", 14, 96, 102, 23)
+        SuspendLayout()
+
+        ' The list rows share extra space as the window grows. Text and buttons
+        ' are sized from their content rather than placed at fixed coordinates.
+        Dim window = NewGrid(1, 5)
+        window.Name = "MainLayout"
+        window.Dock = DockStyle.Fill
+        window.Padding = New Padding(16)
+        window.ColumnStyles.Add(New ColumnStyle(SizeType.Percent, 100.0F))
+        window.RowStyles.Add(New RowStyle(SizeType.Percent, 47.0F))
+        window.RowStyles.Add(New RowStyle(SizeType.Percent, 53.0F))
+        window.RowStyles.Add(New RowStyle(SizeType.AutoSize))
+        window.RowStyles.Add(New RowStyle(SizeType.AutoSize))
+        window.RowStyles.Add(New RowStyle(SizeType.AutoSize))
+        Controls.Add(window)
+
+        SourceGroupBox.Dock = DockStyle.Fill
+        SourceGroupBox.Padding = New Padding(10)
+        SourceGroupBox.Margin = New Padding(0, 0, 0, 10)
+        window.Controls.Add(SourceGroupBox, 0, 0)
+
+        Dim sourceLayout = NewGrid(1, 2)
+        sourceLayout.ColumnStyles.Add(New ColumnStyle(SizeType.Percent, 100.0F))
+        sourceLayout.RowStyles.Add(New RowStyle(SizeType.AutoSize))
+        sourceLayout.RowStyles.Add(New RowStyle(SizeType.Percent, 100.0F))
+        SourceGroupBox.Controls.Add(sourceLayout)
+
+        Dim sourceActions As New FlowLayoutPanel() With {
+            .Dock = DockStyle.Fill, .AutoSize = True, .AutoSizeMode = AutoSizeMode.GrowAndShrink,
+            .WrapContents = False, .Margin = New Padding(0, 0, 0, 6)
+        }
+        sourceLayout.Controls.Add(sourceActions, 0, 0)
+        ConfigureButton(SourceButton, "Add &files", 104)
+        ConfigureButton(addFolderButton, "Add fol&der", 104)
+        ConfigureButton(removeButton, "Re&move", 104)
+        ConfigureButton(clearButton, "C&lear", 104)
+        addFolderButton.Name = "AddFolderButton"
+        removeButton.Name = "RemoveSourceButton"
+        clearButton.Name = "ClearSourcesButton"
         For Each button In {SourceButton, addFolderButton, removeButton, clearButton}
-            button.Font = New Font("Tahoma", 9.0F)
+            button.Margin = New Padding(0, 0, 8, 0)
+            sourceActions.Controls.Add(button)
         Next
-        SourceGroupBox.Controls.AddRange(New Control() {addFolderButton, removeButton, clearButton, sourceList})
-        sourceList.SetBounds(125, 24, 365, 95)
-        sourceList.Font = SourceRichTextBox.Font
+        sourceList.Name = "SourceList"
+        sourceList.AccessibleName = "Selected files and folders"
+        sourceList.Dock = DockStyle.Fill
+        sourceList.Margin = New Padding(0)
         sourceList.IntegralHeight = False
         sourceList.HorizontalScrollbar = True
         sourceList.SelectionMode = SelectionMode.MultiExtended
-        CopyButton.Text = "Format && Copy"
-        CopyButton.Font = New Font("Tahoma", 10.0F)
-        ConfigureButton(formatOnlyButton, "Format only", 427, 406, 90, 27)
-        ConfigureButton(cancelJobButton, "Cancel", 325, 406, 90, 27)
-        Controls.AddRange(New Control() {formatOnlyButton, cancelJobButton})
-        ClientSize = New Size(ClientSize.Width, 444)
+        sourceLayout.Controls.Add(sourceList, 0, 1)
+
+        DestinationGroupBox.Dock = DockStyle.Fill
+        DestinationGroupBox.Padding = New Padding(10)
+        DestinationGroupBox.Margin = New Padding(0, 0, 0, 10)
+        window.Controls.Add(DestinationGroupBox, 0, 1)
+        Dim destinationLayout = NewGrid(5, 2)
+        For Each size In {SizeType.AutoSize, SizeType.AutoSize, SizeType.AutoSize, SizeType.Percent, SizeType.AutoSize}
+            destinationLayout.ColumnStyles.Add(New ColumnStyle(size, If(size = SizeType.Percent, 100.0F, 0.0F)))
+        Next
+        destinationLayout.RowStyles.Add(New RowStyle(SizeType.AutoSize))
+        destinationLayout.RowStyles.Add(New RowStyle(SizeType.Percent, 100.0F))
+        DestinationGroupBox.Controls.Add(destinationLayout)
+        FileSystemLabel.Anchor = AnchorStyles.Left
+        FileSystemLabel.Margin = New Padding(0, 0, 8, 0)
+        FileSystemComboBox.MinimumSize = New Size(108, 0)
+        FileSystemComboBox.Anchor = AnchorStyles.Left
+        FileSystemComboBox.Margin = New Padding(0, 4, 14, 8)
+        LabelLabel.Anchor = AnchorStyles.Left
+        LabelLabel.Margin = New Padding(0, 0, 8, 0)
+        LabelTextBox.Anchor = AnchorStyles.Left Or AnchorStyles.Right
+        LabelTextBox.Margin = New Padding(0, 4, 12, 8)
+        ConfigureButton(RefreshDrivesButton, "&Refresh drives", 120)
+        RefreshDrivesButton.Margin = New Padding(0, 0, 0, 4)
+        destinationLayout.Controls.Add(FileSystemLabel, 0, 0)
+        destinationLayout.Controls.Add(FileSystemComboBox, 1, 0)
+        destinationLayout.Controls.Add(LabelLabel, 2, 0)
+        destinationLayout.Controls.Add(LabelTextBox, 3, 0)
+        destinationLayout.Controls.Add(RefreshDrivesButton, 4, 0)
+        DestinationCheckedListBox.Dock = DockStyle.Fill
+        DestinationCheckedListBox.Margin = New Padding(0)
+        DestinationCheckedListBox.AccessibleName = "USB drives selected for formatting"
+        destinationLayout.Controls.Add(DestinationCheckedListBox, 0, 1)
+        destinationLayout.SetColumnSpan(DestinationCheckedListBox, 5)
+
+        Dim preferences = NewGrid(4, 1)
+        preferences.AutoSize = True
+        preferences.RowStyles.Add(New RowStyle(SizeType.AutoSize))
+        preferences.ColumnStyles.Add(New ColumnStyle(SizeType.AutoSize))
+        preferences.ColumnStyles.Add(New ColumnStyle(SizeType.AutoSize))
+        preferences.ColumnStyles.Add(New ColumnStyle(SizeType.Percent, 100.0F))
+        preferences.ColumnStyles.Add(New ColumnStyle(SizeType.AutoSize))
+        window.Controls.Add(preferences, 0, 2)
+        ConcurrencyTopLabel.Anchor = AnchorStyles.Left
+        ConcurrencyTopLabel.Margin = New Padding(0, 0, 8, 0)
+        ConcurrencyComboBox.MinimumSize = New Size(68, 0)
+        ConcurrencyComboBox.Anchor = AnchorStyles.Left
+        preferences.Controls.Add(ConcurrencyTopLabel, 0, 0)
+        preferences.Controls.Add(ConcurrencyComboBox, 1, 0)
+        ConfigureButton(AlertButton, "Sound: off", 106)
+        ToolTip1.SetToolTip(AlertButton, "Play a sound when the job is finished")
+        preferences.Controls.Add(AlertButton, 3, 0)
+
+        Dim statusLayout = NewGrid(1, 2)
+        statusLayout.AutoSize = True
+        statusLayout.Margin = New Padding(0, 8, 0, 10)
+        statusLayout.ColumnStyles.Add(New ColumnStyle(SizeType.Percent, 100.0F))
+        statusLayout.RowStyles.Add(New RowStyle(SizeType.AutoSize))
+        statusLayout.RowStyles.Add(New RowStyle(SizeType.AutoSize))
+        ProgressLabel.Margin = New Padding(0, 0, 0, 4)
+        ProgressBar.Dock = DockStyle.Fill
+        ProgressBar.MinimumSize = New Size(0, 16)
+        ProgressBar.Margin = New Padding(0)
+        statusLayout.Controls.Add(ProgressLabel, 0, 0)
+        statusLayout.Controls.Add(ProgressBar, 0, 1)
+        window.Controls.Add(statusLayout, 0, 3)
+
+        Dim operations = NewGrid(4, 1)
+        operations.AutoSize = True
+        operations.RowStyles.Add(New RowStyle(SizeType.AutoSize))
+        operations.ColumnStyles.Add(New ColumnStyle(SizeType.Percent, 100.0F))
+        For index As Integer = 1 To 3
+            operations.ColumnStyles.Add(New ColumnStyle(SizeType.AutoSize))
+        Next
+        ConfigureButton(cancelJobButton, "Cancel", 90)
+        ConfigureButton(formatOnlyButton, "Format Only", 110)
+        ConfigureButton(CopyButton, "Format && Copy", 138)
+        cancelJobButton.Name = "CancelJobButton"
+        formatOnlyButton.Name = "FormatOnlyButton"
         cancelJobButton.Enabled = False
-        DestinationCheckedListBox.CheckOnClick = True
-        FileSystemComboBox.DropDownStyle = ComboBoxStyle.DropDownList
-        ConcurrencyComboBox.DropDownStyle = ComboBoxStyle.DropDownList
+        operations.Controls.Add(cancelJobButton, 1, 0)
+        operations.Controls.Add(formatOnlyButton, 2, 0)
+        operations.Controls.Add(CopyButton, 3, 0)
+        window.Controls.Add(operations, 0, 4)
+
         AddHandler addFolderButton.Click, AddressOf AddFolder
         AddHandler removeButton.Click, AddressOf RemoveSources
         AddHandler clearButton.Click, AddressOf ClearSources
         AddHandler formatOnlyButton.Click, AddressOf FormatOnly
         AddHandler cancelJobButton.Click, AddressOf CancelJob
+        ResumeLayout(True)
     End Sub
 
-    Private Shared Sub ConfigureButton(button As Button, caption As String, x As Integer, y As Integer, width As Integer, height As Integer)
+    Private Shared Function NewGrid(columns As Integer, rows As Integer) As TableLayoutPanel
+        Return New TableLayoutPanel() With {
+            .ColumnCount = columns, .RowCount = rows, .Dock = DockStyle.Fill, .Margin = New Padding(0),
+            .GrowStyle = TableLayoutPanelGrowStyle.FixedSize
+        }
+    End Function
+
+    Private Shared Sub ConfigureButton(button As Button, caption As String, minimumWidth As Integer)
         button.Text = caption
-        button.SetBounds(x, y, width, height)
+        button.AutoSize = True
+        button.AutoSizeMode = AutoSizeMode.GrowAndShrink
+        button.MinimumSize = New Size(minimumWidth, 32)
+        button.Padding = New Padding(8, 2, 8, 2)
         button.UseVisualStyleBackColor = True
     End Sub
 
@@ -518,11 +642,7 @@ Public Class Form1
 
     Private Sub AlertButton_Click(sender As Object, e As EventArgs) Handles AlertButton.Click
         alert = Not alert
-        AlertButton.BackgroundImage = If(alert, My.Resources.sound_on, My.Resources.sound_off)
-    End Sub
-
-    Private Sub ConcurrencyComboBox_SelectedIndexChanged(sender As Object, e As EventArgs) Handles ConcurrencyComboBox.SelectedIndexChanged
-        ConcurrencyBottomLabel.Text = If(ConcurrencyComboBox.Text = "1", "drive at a time", "drives at a time")
+        AlertButton.Text = If(alert, "Sound: on", "Sound: off")
     End Sub
 
     Private NotInheritable Class NativeVolume

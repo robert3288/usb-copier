@@ -23,6 +23,9 @@ Public Class Form1
     Private ReadOnly addFolderButton As New Button()
     Private ReadOnly removeButton As New Button()
     Private ReadOnly clearButton As New Button()
+    Private ReadOnly selectAllDrivesButton As New Button() With {.Name = "SelectAllDrivesButton", .Enabled = False}
+    Private Const SelectAllDrivesCaption As String = "Select all drives"
+    Private Const ClearDriveSelectionCaption As String = "Clear selection"
     Private ReadOnly formatOnlyButton As New Button()
     Private ReadOnly cancelJobButton As New Button()
     Private ReadOnly progressMeasure As New Label() With {.Name = "ProgressMeasure", .AutoSize = True}
@@ -150,10 +153,11 @@ Public Class Form1
         DestinationGroupBox.Padding = New Padding(10)
         DestinationGroupBox.Margin = New Padding(0, 0, 0, 10)
         window.Controls.Add(DestinationGroupBox, 0, 1)
-        Dim destinationLayout = NewGrid(5, 2)
-        For Each columnSizing As SizeType In {SizeType.AutoSize, SizeType.AutoSize, SizeType.AutoSize, SizeType.Percent, SizeType.AutoSize}
+        Dim destinationLayout = NewGrid(4, 3)
+        For Each columnSizing As SizeType In {SizeType.AutoSize, SizeType.AutoSize, SizeType.AutoSize, SizeType.Percent}
             destinationLayout.ColumnStyles.Add(New ColumnStyle(columnSizing, If(columnSizing = SizeType.Percent, 100.0F, 0.0F)))
         Next
+        destinationLayout.RowStyles.Add(New RowStyle(SizeType.AutoSize))
         destinationLayout.RowStyles.Add(New RowStyle(SizeType.AutoSize))
         destinationLayout.RowStyles.Add(New RowStyle(SizeType.Percent, 100.0F))
         DestinationGroupBox.Controls.Add(destinationLayout)
@@ -165,19 +169,41 @@ Public Class Form1
         LabelLabel.Anchor = AnchorStyles.Left
         LabelLabel.Margin = New Padding(0, 0, 8, 0)
         LabelTextBox.Anchor = AnchorStyles.Left Or AnchorStyles.Right
-        LabelTextBox.Margin = New Padding(0, 4, 12, 8)
-        ConfigureButton(RefreshDrivesButton, "&Refresh drives", 120)
-        RefreshDrivesButton.Margin = New Padding(0, 0, 0, 4)
+        LabelTextBox.Margin = New Padding(0, 4, 0, 8)
         destinationLayout.Controls.Add(FileSystemLabel, 0, 0)
         destinationLayout.Controls.Add(FileSystemComboBox, 1, 0)
         destinationLayout.Controls.Add(LabelLabel, 2, 0)
         destinationLayout.Controls.Add(LabelTextBox, 3, 0)
-        destinationLayout.Controls.Add(RefreshDrivesButton, 4, 0)
+        Dim driveActions = NewGrid(3, 1)
+        driveActions.Name = "DriveActions"
+        driveActions.AutoSize = True
+        driveActions.AutoSizeMode = AutoSizeMode.GrowAndShrink
+        driveActions.Margin = New Padding(0, 0, 0, 6)
+        driveActions.ColumnStyles.Add(New ColumnStyle(SizeType.AutoSize))
+        driveActions.ColumnStyles.Add(New ColumnStyle(SizeType.Percent, 100.0F))
+        driveActions.ColumnStyles.Add(New ColumnStyle(SizeType.AutoSize))
+        driveActions.RowStyles.Add(New RowStyle(SizeType.AutoSize))
+        ConfigureButton(selectAllDrivesButton, ClearDriveSelectionCaption, 136)
+        Dim clearSize = selectAllDrivesButton.GetPreferredSize(Size.Empty)
+        selectAllDrivesButton.Text = SelectAllDrivesCaption
+        Dim selectSize = selectAllDrivesButton.GetPreferredSize(Size.Empty)
+        selectAllDrivesButton.MinimumSize = New Size(Math.Max(136, Math.Max(clearSize.Width, selectSize.Width)), 32)
+        ConfigureButton(RefreshDrivesButton, "&Refresh drives", 120)
+        For Each button In {selectAllDrivesButton, RefreshDrivesButton}
+            button.Dock = DockStyle.Fill
+            button.Margin = New Padding(0)
+        Next
+        driveActions.Controls.Add(selectAllDrivesButton, 0, 0)
+        driveActions.Controls.Add(RefreshDrivesButton, 2, 0)
+        destinationLayout.Controls.Add(driveActions, 0, 1)
+        destinationLayout.SetColumnSpan(driveActions, 4)
         DestinationCheckedListBox.Dock = DockStyle.Fill
         DestinationCheckedListBox.Margin = New Padding(0)
         DestinationCheckedListBox.AccessibleName = "USB drives selected for formatting"
-        destinationLayout.Controls.Add(DestinationCheckedListBox, 0, 1)
-        destinationLayout.SetColumnSpan(DestinationCheckedListBox, 5)
+        destinationLayout.Controls.Add(DestinationCheckedListBox, 0, 2)
+        destinationLayout.SetColumnSpan(DestinationCheckedListBox, 4)
+        AddHandler selectAllDrivesButton.Click, AddressOf ToggleDriveSelection
+        AddHandler DestinationCheckedListBox.ItemCheck, AddressOf DriveItemCheck
 
         ' Option B: size the controls column to the buttons at the current DPI.
         ' The track fills its own column independently of the progress captions.
@@ -380,7 +406,39 @@ Public Class Form1
                 failed += 1
             End Try
         Next
+        UpdateDriveSelectionButton(DestinationCheckedListBox.CheckedItems.Count)
         If failed > 0 Then ProgressLabel.Text = "Some drives unavailable"
+    End Sub
+
+    Private Sub ToggleDriveSelection(sender As Object, e As EventArgs)
+        If currentJob IsNot Nothing Then Return
+        Dim count = DestinationCheckedListBox.Items.Count
+        If count = 0 Then Return
+        Dim selectAll = DestinationCheckedListBox.CheckedItems.Count <> count
+        DestinationCheckedListBox.BeginUpdate()
+        Try
+            For index As Integer = 0 To count - 1
+                DestinationCheckedListBox.SetItemChecked(index, selectAll)
+            Next
+        Finally
+            DestinationCheckedListBox.EndUpdate()
+        End Try
+        UpdateDriveSelectionButton(DestinationCheckedListBox.CheckedItems.Count)
+    End Sub
+
+    Private Sub DriveItemCheck(sender As Object, e As ItemCheckEventArgs)
+        ' WinForms raises ItemCheck before CheckedItems reflects the change.
+        Dim checkedCount = DestinationCheckedListBox.CheckedItems.Count
+        If e.CurrentValue <> CheckState.Unchecked Then checkedCount -= 1
+        If e.NewValue <> CheckState.Unchecked Then checkedCount += 1
+        UpdateDriveSelectionButton(checkedCount)
+    End Sub
+
+    Private Sub UpdateDriveSelectionButton(checkedCount As Integer)
+        Dim count = DestinationCheckedListBox.Items.Count
+        selectAllDrivesButton.Enabled = count > 0
+        selectAllDrivesButton.Text = If(count > 0 AndAlso checkedCount = count,
+                                       ClearDriveSelectionCaption, SelectAllDrivesCaption)
     End Sub
 
     Private Sub RefreshDrivesButton_Click(sender As Object, e As EventArgs) Handles RefreshDrivesButton.Click

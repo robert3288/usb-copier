@@ -7,7 +7,7 @@ A Windows app for preparing multiple USB drives and copying the same files to ea
 **Format & Copy and Format Only erase the selected drives.** Back up anything you want to keep. Drives are unchecked when the list is loaded or refreshed. Verify the displayed drive letter, label, and size before approving the erase.
 
 1. Use **Add files** or **Add folder** to build the source list. New picks are added to the list instead of replacing it. **Remove** drops highlighted entries and **Clear** empties the list. A folder is copied with its name, hierarchy, and empty directories.
-2. Choose a filesystem and optionally a volume label. Check the removable drives you want to erase.
+2. Choose a filesystem and optionally a volume label. Check the removable drives you want to erase, or use **Select all drives** to check every drive in the list. Use **Clear selection** to uncheck them. Refreshing the list clears the selection.
 3. Choose **Format & Copy** to erase each selected drive and copy the source list, or **Format only** to erase the selected drives without copying. Review the confirmation; the default is **No**.
 4. Review the per-drive results. A drive that fails to format is not copied to. **Cancel** stops queued work and interrupts active copies; it does not undo an erase or interrupt a format already in progress. Completed files stay on their destinations.
 

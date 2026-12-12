@@ -151,8 +151,8 @@ Public Class Form1
         DestinationGroupBox.Margin = New Padding(0, 0, 0, 10)
         window.Controls.Add(DestinationGroupBox, 0, 1)
         Dim destinationLayout = NewGrid(5, 2)
-        For Each size In {SizeType.AutoSize, SizeType.AutoSize, SizeType.AutoSize, SizeType.Percent, SizeType.AutoSize}
-            destinationLayout.ColumnStyles.Add(New ColumnStyle(size, If(size = SizeType.Percent, 100.0F, 0.0F)))
+        For Each columnSizing As SizeType In {SizeType.AutoSize, SizeType.AutoSize, SizeType.AutoSize, SizeType.Percent, SizeType.AutoSize}
+            destinationLayout.ColumnStyles.Add(New ColumnStyle(columnSizing, If(columnSizing = SizeType.Percent, 100.0F, 0.0F)))
         Next
         destinationLayout.RowStyles.Add(New RowStyle(SizeType.AutoSize))
         destinationLayout.RowStyles.Add(New RowStyle(SizeType.Percent, 100.0F))

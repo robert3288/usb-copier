@@ -237,11 +237,11 @@ Public Class Form1
         controlsPane.RowStyles.Add(New RowStyle(SizeType.AutoSize))
 
         ' An auto-sized grid centers the native-height combo box, label and button on the same row.
-        Dim settings = NewGrid(3, 1)
-        settings.Name = "FooterSettings"
-        settings.AutoSize = True
-        settings.AutoSizeMode = AutoSizeMode.GrowAndShrink
-        settings.Margin = New Padding(0, 0, 0, 10)
+        Dim settings As New CenteredSettingsGrid() With {
+            .Name = "FooterSettings", .ColumnCount = 3, .RowCount = 1,
+            .Dock = DockStyle.Fill, .GrowStyle = TableLayoutPanelGrowStyle.FixedSize,
+            .AutoSize = True, .AutoSizeMode = AutoSizeMode.GrowAndShrink, .Margin = New Padding(0, 0, 0, 10)
+        }
         For column As Integer = 0 To 2
             settings.ColumnStyles.Add(New ColumnStyle(SizeType.AutoSize))
         Next
@@ -288,6 +288,23 @@ Public Class Form1
         AddHandler cancelJobButton.Click, AddressOf CancelJob
         ResumeLayout(True)
     End Sub
+
+    Private NotInheritable Class CenteredSettingsGrid
+        Inherits TableLayoutPanel
+
+        Protected Overrides Sub OnLayout(e As LayoutEventArgs)
+            MyBase.OnLayout(e)
+            ' Center the rendered control heights, including the native ComboBox height.
+            SuspendLayout()
+            Try
+                For Each child As Control In Controls
+                    child.Top = DisplayRectangle.Top + Math.Max(0, (DisplayRectangle.Height - child.Height) \ 2)
+                Next
+            Finally
+                ResumeLayout(False)
+            End Try
+        End Sub
+    End Class
 
     Private Shared Function NewGrid(columns As Integer, rows As Integer) As TableLayoutPanel
         Return New TableLayoutPanel() With {

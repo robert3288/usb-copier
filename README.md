@@ -2,7 +2,7 @@
 
 A Windows app for preparing multiple USB drives and copying the same files to each one. The project uses WinForms and targets .NET Framework 4.8.
 
-![USB Copier v1.1.0 copying to two USB drives](docs/images/usb-copier.png)
+![USB Copier v1.1.0 showing a two-drive job in progress](docs/images/usb-copier.png)
 
 **Format & Copy and Format Only erase the selected drives.** Back up anything you want to keep. Drives are unchecked when the list is loaded or refreshed. Verify the displayed drive letter, label, and size before approving the erase.
 

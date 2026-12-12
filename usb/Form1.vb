@@ -246,11 +246,9 @@ Public Class Form1
         ConcurrencyComboBox.MinimumSize = New Size(64, 0)
         ConcurrencyComboBox.Anchor = AnchorStyles.Left
         ConcurrencyComboBox.Margin = New Padding(0)
-        ConfigureButton(AlertButton, "Sound: off", 100)
-        ' Reserve the same space for Sound: on and Sound: off.
-        AlertButton.MinimumSize = AlertButton.GetPreferredSize(Size.Empty)
-        AlertButton.AutoSize = False
-        AlertButton.Size = AlertButton.MinimumSize
+        ConfigureButton(AlertButton, "Sound: off", 108)
+        ' Reserve room for both captions but let the button grow with the font.
+        AlertButton.MinimumSize = New Size(108, 36)
         AlertButton.Margin = New Padding(8, 0, 0, 0)
         ToolTip1.SetToolTip(AlertButton, "Play a sound when the job is finished")
         settings.Controls.AddRange(New Control() {ConcurrencyTopLabel, ConcurrencyComboBox, AlertButton})

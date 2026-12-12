@@ -100,14 +100,13 @@ Public Class Form1
 
         ' The list rows share extra space as the window grows. Text and buttons
         ' are sized from their content rather than placed at fixed coordinates.
-        Dim window = NewGrid(1, 4)
+        Dim window = NewGrid(1, 3)
         window.Name = "MainLayout"
         window.Dock = DockStyle.Fill
         window.Padding = New Padding(16, 16, 16, 8)
         window.ColumnStyles.Add(New ColumnStyle(SizeType.Percent, 100.0F))
         window.RowStyles.Add(New RowStyle(SizeType.Percent, 47.0F))
         window.RowStyles.Add(New RowStyle(SizeType.Percent, 53.0F))
-        window.RowStyles.Add(New RowStyle(SizeType.AutoSize))
         window.RowStyles.Add(New RowStyle(SizeType.AutoSize))
         Controls.Add(window)
 
@@ -180,71 +179,93 @@ Public Class Form1
         destinationLayout.Controls.Add(DestinationCheckedListBox, 0, 1)
         destinationLayout.SetColumnSpan(DestinationCheckedListBox, 5)
 
-        ' Option C: one toolbar row and one compact progress row.
-        Dim toolbar = NewGrid(7, 1)
-        toolbar.AutoSize = True
-        toolbar.RowStyles.Add(New RowStyle(SizeType.AutoSize))
-        For column As Integer = 0 To 6
-            toolbar.ColumnStyles.Add(If(column = 3, New ColumnStyle(SizeType.Percent, 100.0F),
-                                        New ColumnStyle(SizeType.AutoSize)))
+        ' Option B: split the footer. The right column has a fixed width; the
+        ' track fills the entire left column independently of its captions.
+        Dim footer = NewGrid(3, 1)
+        footer.Name = "SplitFooter"
+        footer.AutoSize = True
+        footer.ColumnStyles.Add(New ColumnStyle(SizeType.Percent, 100.0F))
+        footer.ColumnStyles.Add(New ColumnStyle(SizeType.Absolute, 1.0F))
+        footer.ColumnStyles.Add(New ColumnStyle(SizeType.Absolute, 352.0F))
+        footer.RowStyles.Add(New RowStyle(SizeType.AutoSize))
+        window.Controls.Add(footer, 0, 2)
+
+        Dim progressPane = NewGrid(2, 3)
+        progressPane.Name = "ProgressPane"
+        progressPane.AutoSize = True
+        progressPane.Margin = New Padding(0, 0, 12, 0)
+        progressPane.ColumnStyles.Add(New ColumnStyle(SizeType.Percent, 100.0F))
+        progressPane.ColumnStyles.Add(New ColumnStyle(SizeType.AutoSize))
+        For row As Integer = 0 To 2
+            progressPane.RowStyles.Add(New RowStyle(SizeType.AutoSize))
         Next
+        ProgressLabel.AutoSize = False
+        ProgressLabel.AutoEllipsis = True
+        ProgressLabel.TextAlign = ContentAlignment.MiddleLeft
+        ProgressLabel.Dock = DockStyle.Fill
+        ProgressLabel.MinimumSize = New Size(0, Math.Max(20, Font.Height))
+        ProgressLabel.Margin = New Padding(0, 0, 0, 3)
+        progressMeasure.Anchor = AnchorStyles.Right
+        progressMeasure.Margin = New Padding(8, 0, 0, 3)
+        ProgressBar.Dock = DockStyle.Fill
+        ProgressBar.MinimumSize = New Size(0, 16)
+        ProgressBar.Margin = New Padding(0)
+        ProgressBar.Maximum = 1000
+        formatSummary.Anchor = AnchorStyles.Left
+        formatSummary.Margin = New Padding(0, 3, 0, 0)
+        progressPane.Controls.Add(ProgressLabel, 0, 0)
+        progressPane.Controls.Add(progressMeasure, 1, 0)
+        progressPane.Controls.Add(ProgressBar, 0, 1)
+        progressPane.SetColumnSpan(ProgressBar, 2)
+        progressPane.Controls.Add(formatSummary, 0, 2)
+        progressPane.SetColumnSpan(formatSummary, 2)
+        footer.Controls.Add(progressPane, 0, 0)
+
+        Dim divider As New Panel() With {
+            .Dock = DockStyle.Fill, .BackColor = SystemColors.ControlDark, .Margin = New Padding(0),
+            .TabStop = False
+        }
+        footer.Controls.Add(divider, 1, 0)
+
+        Dim controlsPane = NewGrid(1, 2)
+        controlsPane.Name = "ControlsPane"
+        controlsPane.AutoSize = True
+        controlsPane.Margin = New Padding(12, 0, 0, 0)
+        controlsPane.ColumnStyles.Add(New ColumnStyle(SizeType.Percent, 100.0F))
+        controlsPane.RowStyles.Add(New RowStyle(SizeType.AutoSize))
+        controlsPane.RowStyles.Add(New RowStyle(SizeType.AutoSize))
+
+        Dim settings As New FlowLayoutPanel() With {
+            .Name = "FooterSettings", .AutoSize = True, .AutoSizeMode = AutoSizeMode.GrowAndShrink,
+            .Dock = DockStyle.Fill, .WrapContents = False, .Margin = New Padding(0, 0, 0, 4)
+        }
         ConcurrencyTopLabel.Anchor = AnchorStyles.Left
         ConcurrencyTopLabel.Margin = New Padding(0, 0, 6, 0)
         ConcurrencyComboBox.MinimumSize = New Size(56, 0)
         ConcurrencyComboBox.Anchor = AnchorStyles.Left
         ConcurrencyComboBox.Margin = New Padding(0)
         ConfigureButton(AlertButton, "Sound: off", 94)
-        AlertButton.Anchor = AnchorStyles.Left
         AlertButton.Margin = New Padding(8, 0, 0, 0)
         ToolTip1.SetToolTip(AlertButton, "Play a sound when the job is finished")
+        settings.Controls.AddRange(New Control() {ConcurrencyTopLabel, ConcurrencyComboBox, AlertButton})
+        controlsPane.Controls.Add(settings, 0, 0)
+
+        Dim actions As New FlowLayoutPanel() With {
+            .Name = "FooterActions", .AutoSize = True, .AutoSizeMode = AutoSizeMode.GrowAndShrink,
+            .Dock = DockStyle.Fill, .WrapContents = False, .Margin = New Padding(0)
+        }
         ConfigureButton(cancelJobButton, "Cancel", 75)
         ConfigureButton(formatOnlyButton, "Format Only", 97)
         ConfigureButton(CopyButton, "Format && Copy", 123)
         cancelJobButton.Name = "CancelJobButton"
         formatOnlyButton.Name = "FormatOnlyButton"
         cancelJobButton.Enabled = False
-        For Each actionButton As Button In {cancelJobButton, formatOnlyButton, CopyButton}
-            actionButton.Margin = New Padding(6, 0, 0, 0)
-        Next
-        toolbar.Controls.Add(ConcurrencyTopLabel, 0, 0)
-        toolbar.Controls.Add(ConcurrencyComboBox, 1, 0)
-        toolbar.Controls.Add(AlertButton, 2, 0)
-        toolbar.Controls.Add(cancelJobButton, 4, 0)
-        toolbar.Controls.Add(formatOnlyButton, 5, 0)
-        toolbar.Controls.Add(CopyButton, 6, 0)
-        window.Controls.Add(toolbar, 0, 2)
-
-        Dim statusLayout = NewGrid(3, 1)
-        statusLayout.AutoSize = True
-        statusLayout.Margin = New Padding(0, 5, 0, 2)
-        statusLayout.ColumnStyles.Add(New ColumnStyle(SizeType.AutoSize))
-        statusLayout.ColumnStyles.Add(New ColumnStyle(SizeType.Percent, 100.0F))
-        statusLayout.ColumnStyles.Add(New ColumnStyle(SizeType.AutoSize))
-        statusLayout.RowStyles.Add(New RowStyle(SizeType.AutoSize))
-
-        Dim statusText = NewGrid(1, 2)
-        statusText.AutoSize = True
-        statusText.AutoSizeMode = AutoSizeMode.GrowAndShrink
-        statusText.Anchor = AnchorStyles.Left
-        statusText.ColumnStyles.Add(New ColumnStyle(SizeType.AutoSize))
-        statusText.RowStyles.Add(New RowStyle(SizeType.AutoSize))
-        statusText.RowStyles.Add(New RowStyle(SizeType.AutoSize))
-        ProgressLabel.Margin = New Padding(0)
-        formatSummary.Margin = New Padding(0, 2, 0, 0)
-        statusText.Controls.Add(ProgressLabel, 0, 0)
-        statusText.Controls.Add(formatSummary, 0, 1)
-
-        ProgressBar.Anchor = AnchorStyles.Left Or AnchorStyles.Right
-        ProgressBar.MinimumSize = New Size(54, 16)
-        ProgressBar.Height = 16
-        ProgressBar.Margin = New Padding(12, 0, 12, 0)
-        ProgressBar.Maximum = 1000
-        progressMeasure.Margin = New Padding(0)
-        progressMeasure.Anchor = AnchorStyles.Right
-        statusLayout.Controls.Add(statusText, 0, 0)
-        statusLayout.Controls.Add(ProgressBar, 1, 0)
-        statusLayout.Controls.Add(progressMeasure, 2, 0)
-        window.Controls.Add(statusLayout, 0, 3)
+        cancelJobButton.Margin = New Padding(0)
+        formatOnlyButton.Margin = New Padding(6, 0, 0, 0)
+        CopyButton.Margin = New Padding(6, 0, 0, 0)
+        actions.Controls.AddRange(New Control() {cancelJobButton, formatOnlyButton, CopyButton})
+        controlsPane.Controls.Add(actions, 0, 1)
+        footer.Controls.Add(controlsPane, 2, 0)
 
         AddHandler addFolderButton.Click, AddressOf AddFolder
         AddHandler removeButton.Click, AddressOf RemoveSources

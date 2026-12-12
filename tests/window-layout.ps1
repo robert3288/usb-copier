@@ -27,7 +27,8 @@ function Check-Layout {
         }
         if ($control -is [Windows.Forms.Button] -or $control -is [Windows.Forms.Label]) {
             $preferred = $control.GetPreferredSize([Drawing.Size]::Empty)
-            if ($control.Width -lt $preferred.Width -or $control.Height -lt $preferred.Height) {
+            $allowsEllipsis = $control -is [Windows.Forms.Label] -and $control.AutoEllipsis
+            if ((-not $allowsEllipsis -and $control.Width -lt $preferred.Width) -or $control.Height -lt $preferred.Height) {
                 throw "$name is smaller than its caption at $($form.Size): $($control.Size) instead of $preferred"
             }
         }
@@ -62,19 +63,42 @@ try {
     $bar = Find-Control 'ProgressBar'
     $measure = Find-Control 'ProgressMeasure'
     Check-Layout
-    if ($sound.Parent -ne $cancel.Parent -or $sound.Top -ne $cancel.Top -or $sound.Right -gt $cancel.Left) {
-        throw 'Settings and actions are not on the same toolbar row.'
+    $progressPane = Find-Control 'ProgressPane'
+    $controlsPane = Find-Control 'ControlsPane'
+    if ($progressPane.Parent -ne $controlsPane.Parent -or $progressPane.Right -ge $controlsPane.Left -or
+        $sound.Parent.Parent -ne $controlsPane -or $cancel.Parent.Parent -ne $controlsPane -or
+        $sound.Parent.Bottom -gt $cancel.Parent.Top) {
+        throw 'Progress and the two rows of controls are not split into left and right panes.'
     }
-    if ($status.Parent -ne $summary.Parent -or $status.Top -ge $summary.Top -or
-        $status.Parent.Parent -ne $bar.Parent -or $bar.Parent -ne $measure.Parent -or
-        $status.Parent.Right -gt $bar.Left -or $bar.Right -gt $measure.Left) {
-        throw 'Progress bar and byte count are not inline with the status stack.'
+    if ($status.Parent -ne $progressPane -or $measure.Parent -ne $progressPane -or $bar.Parent -ne $progressPane -or
+        $summary.Parent -ne $progressPane -or $bar.Left -ne 0 -or $bar.Width -ne $progressPane.ClientSize.Width -or
+        $status.Bottom -gt $bar.Top -or $bar.Bottom -gt $summary.Top) {
+        throw 'The bar does not span the entire progress pane between its captions.'
     }
-    $form.Size = $form.MinimumSize
-    Check-Layout
-    $status.Text = 'Copying to D:, E:, and F: · Formatting G:'
-    Check-Layout
+    foreach ($windowSize in @($form.Size, $form.MinimumSize)) {
+        $form.Size = $windowSize
+        Check-Layout
+        $originalTrack = $bar.Bounds
+        $originalPaneWidth = $progressPane.Width
+        foreach ($sample in @(
+            @('Formatting E:', '0 of 4.8 GB copied (0%)', 'Drives formatted: 0 of 2'),
+            @('Copying to D:, E:, and F: · Formatting G: · Labeling H:', '999.9 of 999.9 GB copied (99%)', 'Drives formatted: 15 of 16'),
+            @('Formatting E:', '1 of 2 drives formatted', ''),
+            @('Finished with errors', '', ''))) {
+            $status.Text = $sample[0]
+            $measure.Text = $sample[1]
+            $summary.Text = $sample[2]
+            Check-Layout
+            if ($bar.Left -ne $originalTrack.Left -or $bar.Width -ne $originalTrack.Width -or
+                $progressPane.Width -ne $originalPaneWidth) {
+                throw "The track moved or changed width when the job status changed at $($form.Size)."
+            }
+        }
+    }
     $status.Text = 'Copying to D: and E:'
+    $measure.Text = '4.3 of 4.8 GB copied (88%)'
+    $summary.Text = 'Drives formatted: 2 of 2'
+    Check-Layout
     $sourceAtMinimum = (Find-Control 'SourceList').Size
     $destAtMinimum = (Find-Control 'DestinationCheckedListBox').Size
     $form.Size = [Drawing.Size]::new($form.Width + 280, $form.Height + 210)

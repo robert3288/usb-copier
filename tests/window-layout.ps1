@@ -139,7 +139,23 @@ try {
     } finally {
         $dialog.Dispose()
     }
-    Write-Output 'Window layout passed: default, minimum, and enlarged sizes; no drive operations invoked.'
+    # Exercise a larger display-scale geometry, including the rightmost controls,
+    # rather than validating only the runner's default window size.
+    $form.Size = $form.MinimumSize
+    $form.Scale([Drawing.SizeF]::new(1.25, 1.25))
+    $status.Text = 'Copying to 8 drives · Formatting I:'
+    $measure.Text = '12.0 of 27.0 GB copied (44%)'
+    $summary.Text = 'Drives formatted: 8 of 9'
+    Check-Layout
+    $scaledTrack = $bar.Width
+    $sound.Text = 'Sound: on'
+    $status.Text = 'Copying to 9 drives'
+    $measure.Text = '20.1 of 27.0 GB copied (74%)'
+    Check-Layout
+    if ($bar.Width -ne $scaledTrack) {
+        throw 'Changing a caption or sound state affected the scaled progress track.'
+    }
+    Write-Output 'Window layout passed at multiple sizes and after simulated 125% scaling; no USB operations invoked.'
 } finally {
     $form.Dispose()
 }

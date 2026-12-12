@@ -42,8 +42,8 @@ Partial Class Form1
         Me.ConcurrencyComboBox.Items.AddRange(New Object() {"1", "2", "3", "4", "5", "6", "7", "8", "9"})
         Me.AutoScaleDimensions = New System.Drawing.SizeF(96.0!, 96.0!)
         Me.AutoScaleMode = AutoScaleMode.Dpi
-        Me.ClientSize = New System.Drawing.Size(840, 600)
-        Me.MinimumSize = New System.Drawing.Size(760, 510)
+        Me.ClientSize = New System.Drawing.Size(900, 600)
+        Me.MinimumSize = New System.Drawing.Size(840, 510)
         Me.Font = New System.Drawing.Font("Segoe UI", 10.0!)
         Me.FormBorderStyle = FormBorderStyle.Sizable
         Me.StartPosition = FormStartPosition.CenterScreen

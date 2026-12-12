@@ -179,14 +179,14 @@ Public Class Form1
         destinationLayout.Controls.Add(DestinationCheckedListBox, 0, 1)
         destinationLayout.SetColumnSpan(DestinationCheckedListBox, 5)
 
-        ' Option B: split the footer. The right column has a fixed width; the
-        ' track fills the entire left column independently of its captions.
+        ' Option B: size the controls column to the buttons at the current DPI.
+        ' The track fills its own column independently of the progress captions.
         Dim footer = NewGrid(3, 1)
         footer.Name = "SplitFooter"
         footer.AutoSize = True
         footer.ColumnStyles.Add(New ColumnStyle(SizeType.Percent, 100.0F))
         footer.ColumnStyles.Add(New ColumnStyle(SizeType.Absolute, 1.0F))
-        footer.ColumnStyles.Add(New ColumnStyle(SizeType.Absolute, 352.0F))
+        footer.ColumnStyles.Add(New ColumnStyle(SizeType.AutoSize))
         footer.RowStyles.Add(New RowStyle(SizeType.AutoSize))
         window.Controls.Add(footer, 0, 2)
 
@@ -230,8 +230,9 @@ Public Class Form1
         Dim controlsPane = NewGrid(1, 2)
         controlsPane.Name = "ControlsPane"
         controlsPane.AutoSize = True
-        controlsPane.Margin = New Padding(12, 0, 0, 0)
-        controlsPane.ColumnStyles.Add(New ColumnStyle(SizeType.Percent, 100.0F))
+        controlsPane.AutoSizeMode = AutoSizeMode.GrowAndShrink
+        controlsPane.Margin = New Padding(12, 0, 6, 0)
+        controlsPane.ColumnStyles.Add(New ColumnStyle(SizeType.AutoSize))
         controlsPane.RowStyles.Add(New RowStyle(SizeType.AutoSize))
         controlsPane.RowStyles.Add(New RowStyle(SizeType.AutoSize))
 
@@ -241,10 +242,15 @@ Public Class Form1
         }
         ConcurrencyTopLabel.Anchor = AnchorStyles.Left
         ConcurrencyTopLabel.Margin = New Padding(0, 0, 6, 0)
-        ConcurrencyComboBox.MinimumSize = New Size(56, 0)
+        ConcurrencyComboBox.Width = 64
+        ConcurrencyComboBox.MinimumSize = New Size(64, 0)
         ConcurrencyComboBox.Anchor = AnchorStyles.Left
         ConcurrencyComboBox.Margin = New Padding(0)
-        ConfigureButton(AlertButton, "Sound: off", 94)
+        ConfigureButton(AlertButton, "Sound: off", 100)
+        ' Reserve the same space for Sound: on and Sound: off.
+        AlertButton.MinimumSize = AlertButton.GetPreferredSize(Size.Empty)
+        AlertButton.AutoSize = False
+        AlertButton.Size = AlertButton.MinimumSize
         AlertButton.Margin = New Padding(8, 0, 0, 0)
         ToolTip1.SetToolTip(AlertButton, "Play a sound when the job is finished")
         settings.Controls.AddRange(New Control() {ConcurrencyTopLabel, ConcurrencyComboBox, AlertButton})

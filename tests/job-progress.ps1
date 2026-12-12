@@ -83,6 +83,22 @@ try {
     $empty.MarkSucceeded('E:\')
     Render $empty $false $true
     Verify $bar.Value 1000 'A folders-only job can complete without a byte denominator'
+    $wideArgs = [object[]]::new(3)
+    $wideArgs[0] = [string[]] @('A:\', 'B:\', 'C:\', 'D:\', 'E:\', 'F:\', 'G:\', 'H:\', 'I:\')
+    $wideArgs[1] = [decimal] 3000000000
+    $wideArgs[2] = $false
+    $wideJob = [Activator]::CreateInstance($trackerType, $wideArgs)
+    foreach ($root in $wideArgs[0][0..7]) {
+        $wideJob.MarkFormatted($root)
+        $wideJob.SetStage($root, 'Copying')
+    }
+    $wideJob.SetStage('I:\', 'Formatting')
+    Render $wideJob
+    Verify $status.Text 'Copying to 8 drives · Formatting I:' 'Large jobs summarize copying and show the single formatter'
+    $wideJob.MarkFormatted('I:\')
+    $wideJob.SetStage('I:\', 'Copying')
+    Render $wideJob
+    Verify $status.Text 'Copying to 9 drives' 'When all drives are copying, abbreviate instead of listing nine letters'
     Write-Output 'Single-bar job progress passed in both modes. No USB operations invoked.'
 } finally {
     $form.Dispose()

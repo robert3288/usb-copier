@@ -1,352 +1,633 @@
-﻿Imports System.Diagnostics
+Option Strict On
+Option Explicit On
+
+Imports System
+Imports System.Collections.Generic
+Imports System.ComponentModel
+Imports System.Diagnostics
+Imports System.Drawing
+Imports System.Globalization
 Imports System.IO
-Imports System.Management
+Imports System.Linq
 Imports System.Media
-Imports System.Reflection.Emit
+Imports System.Runtime.InteropServices
 Imports System.Security.Principal
-Imports System.Text.RegularExpressions
+Imports System.Text
 Imports System.Threading
-Imports System.Windows.Forms.VisualStyles.VisualStyleElement
+Imports System.Threading.Tasks
+Imports System.Windows.Forms
 
 Public Class Form1
+    Private ReadOnly sources As New List(Of String)()
+    Private ReadOnly sourceList As New ListBox()
+    Private ReadOnly addFolderButton As New Button()
+    Private ReadOnly removeButton As New Button()
+    Private ReadOnly clearButton As New Button()
+    Private ReadOnly formatOnlyButton As New Button()
+    Private ReadOnly cancelButton As New Button()
+    Private currentJob As CancellationTokenSource
+    Private alert As Boolean
+    Private Shared ReadOnly PathComparer As StringComparer = StringComparer.OrdinalIgnoreCase
 
-    Dim alert As Boolean = False
-    Dim completedTime As String = ""
-    Private isCopyInProgress As Boolean = False
+    Private NotInheritable Class TargetVolume
+        Public ReadOnly Root As String
+        Public ReadOnly VolumePath As String
+        Public ReadOnly Label As String
+        Public ReadOnly Size As Long
+
+        Public Sub New(root As String, volumePath As String, label As String, size As Long)
+            Me.Root = root
+            Me.VolumePath = volumePath
+            Me.Label = label
+            Me.Size = size
+        End Sub
+
+        Public Overrides Function ToString() As String
+            Return String.Format(CultureInfo.CurrentCulture, "{0}  {1}  ({2:N1} GB)", Root,
+                                 If(Label.Length = 0, "(unlabeled)", Label), Size / 1000000000.0)
+        End Function
+    End Class
+
+    Private NotInheritable Class CopyEntry
+        Public ReadOnly Source As String
+        Public ReadOnly RelativePath As String
+        Public ReadOnly IsDirectory As Boolean
+        Public ReadOnly Length As Long
+
+        Public Sub New(source As String, relativePath As String, isDirectory As Boolean, length As Long)
+            Me.Source = source
+            Me.RelativePath = relativePath
+            Me.IsDirectory = isDirectory
+            Me.Length = length
+        End Sub
+    End Class
 
     Private Sub Form1_Load(sender As Object, e As EventArgs) Handles MyBase.Load
-        ' Make sure app is being ran with admin privileges
-        EnsureRunningAsAdmin()
+        If Not EnsureRunningAsAdmin() Then
+            Close()
+            Return
+        End If
 
-        ' Set the default values
+        ConfigureControls()
         FileSystemComboBox.SelectedItem = "NTFS"
         ConcurrencyComboBox.SelectedItem = "4"
-
-        ' Clear the list of drives
-        DestinationCheckedListBox.Items.Clear()
-
-        ' Get all ready removable drives (USBs)
-        Dim usbDrives = DriveInfo.GetDrives().Where(
-            Function(d) d.DriveType = DriveType.Removable AndAlso d.IsReady
-        ).ToList()
-
-        ' Add each drive to the CheckedListBox
-        For Each drive In usbDrives
-            DestinationCheckedListBox.Items.Add(drive.Name & " (" & drive.VolumeLabel & ")", True)
-        Next
+        ReloadDrives()
     End Sub
 
-    Private Sub EnsureRunningAsAdmin()
-        Dim wi = WindowsIdentity.GetCurrent()
-        Dim wp = New WindowsPrincipal(wi)
-        Dim isAdmin As Boolean = wp.IsInRole(WindowsBuiltInRole.Administrator)
+    Private Function EnsureRunningAsAdmin() As Boolean
+        Using identity = WindowsIdentity.GetCurrent()
+            If New WindowsPrincipal(identity).IsInRole(WindowsBuiltInRole.Administrator) Then Return True
+        End Using
+        Try
+            Using restarted = Process.Start(New ProcessStartInfo(Application.ExecutablePath) With {
+                .UseShellExecute = True, .Verb = "runas"
+            })
+            End Using
+        Catch ex As Exception
+            MessageBox.Show(Me, "Administrator access is required to format USB drives.", Text)
+        End Try
+        Return False
+    End Function
 
-        If Not isAdmin Then
-            ' Restart the app as admin
-            Dim proc As New ProcessStartInfo()
-            proc.FileName = Process.GetCurrentProcess().MainModule.FileName
-            proc.UseShellExecute = True
-            proc.Verb = "runas" ' run as admin
+    Private Sub ConfigureControls()
+        SourceRichTextBox.Visible = False
+        SourceRichTextBox.TabStop = False
+        SourceButton.Text = "Add files"
+        SourceButton.SetBounds(14, 24, 102, 23)
+        ConfigureButton(addFolderButton, "Add folder", 14, 48, 102, 23)
+        ConfigureButton(removeButton, "Remove", 14, 72, 102, 23)
+        ConfigureButton(clearButton, "Clear", 14, 96, 102, 23)
+        For Each button In {SourceButton, addFolderButton, removeButton, clearButton}
+            button.Font = New Font("Tahoma", 9.0F)
+        Next
+        SourceGroupBox.Controls.AddRange(New Control() {addFolderButton, removeButton, clearButton, sourceList})
+        sourceList.SetBounds(125, 24, 365, 95)
+        sourceList.Font = SourceRichTextBox.Font
+        sourceList.IntegralHeight = False
+        sourceList.HorizontalScrollbar = True
+        sourceList.SelectionMode = SelectionMode.MultiExtended
+        CopyButton.Text = "Format && Copy"
+        CopyButton.Font = New Font("Tahoma", 10.0F)
+        ConfigureButton(formatOnlyButton, "Format only", 427, 406, 90, 27)
+        ConfigureButton(cancelButton, "Cancel", 325, 406, 90, 27)
+        Controls.AddRange(New Control() {formatOnlyButton, cancelButton})
+        ClientSize = New Size(ClientSize.Width, 444)
+        cancelButton.Enabled = False
+        DestinationCheckedListBox.CheckOnClick = True
+        FileSystemComboBox.DropDownStyle = ComboBoxStyle.DropDownList
+        ConcurrencyComboBox.DropDownStyle = ComboBoxStyle.DropDownList
+        AddHandler addFolderButton.Click, AddressOf AddFolder
+        AddHandler removeButton.Click, AddressOf RemoveSources
+        AddHandler clearButton.Click, AddressOf ClearSources
+        AddHandler formatOnlyButton.Click, AddressOf FormatOnly
+        AddHandler cancelButton.Click, AddressOf CancelJob
+    End Sub
 
-            Try
-                Process.Start(proc)
-            Catch ex As Exception
-                MessageBox.Show("This application must be run as administrator.")
-            End Try
-            ' Close current instance
-            Environment.Exit(0)
-        End If
+    Private Shared Sub ConfigureButton(button As Button, caption As String, x As Integer, y As Integer, width As Integer, height As Integer)
+        button.Text = caption
+        button.SetBounds(x, y, width, height)
+        button.UseVisualStyleBackColor = True
     End Sub
 
     Private Sub SourceButton_Click(sender As Object, e As EventArgs) Handles SourceButton.Click
-        ' Create and configure the OpenFileDialog
-        Dim openFileDialog As New OpenFileDialog()
-        openFileDialog.InitialDirectory = Environment.GetFolderPath(Environment.SpecialFolder.Desktop)
-        openFileDialog.Multiselect = True
-        openFileDialog.Title = "Select Files from Desktop"
-        openFileDialog.Filter = "All files (*.*)|*.*"
+        Using picker As New OpenFileDialog() With {
+            .InitialDirectory = Environment.GetFolderPath(Environment.SpecialFolder.Desktop),
+            .Multiselect = True, .CheckFileExists = True, .Filter = "All files (*.*)|*.*"
+        }
+            If picker.ShowDialog(Me) = DialogResult.OK Then AddSources(picker.FileNames)
+        End Using
+    End Sub
 
-        ' Show the dialog and check if user selected files
-        If openFileDialog.ShowDialog() = DialogResult.OK Then
-            ' Join file paths with line breaks and show in RichTextBox
-            SourceRichTextBox.Text = String.Join(Environment.NewLine, openFileDialog.FileNames)
-        End If
+    Private Sub AddFolder(sender As Object, e As EventArgs)
+        Using picker As New FolderBrowserDialog() With {.ShowNewFolderButton = False, .Description = "Choose a folder to include with its contents"}
+            If picker.ShowDialog(Me) = DialogResult.OK Then AddSources({picker.SelectedPath})
+        End Using
+    End Sub
+
+    Private Sub AddSources(paths As IEnumerable(Of String))
+        For Each path In paths
+            Dim fullName = IO.Path.GetFullPath(path)
+            Dim root = IO.Path.GetPathRoot(fullName)
+            If fullName.Length > root.Length Then fullName = fullName.TrimEnd(IO.Path.DirectorySeparatorChar)
+            If Not sources.Contains(fullName, PathComparer) Then sources.Add(fullName)
+        Next
+        ShowSources()
+    End Sub
+
+    Private Sub RemoveSources(sender As Object, e As EventArgs)
+        For Each path In sourceList.SelectedItems.Cast(Of String).ToArray()
+            sources.Remove(path)
+        Next
+        ShowSources()
+    End Sub
+
+    Private Sub ClearSources(sender As Object, e As EventArgs)
+        sources.Clear()
+        ShowSources()
+    End Sub
+
+    Private Sub ShowSources()
+        sourceList.Items.Clear()
+        sourceList.Items.AddRange(sources.Cast(Of Object).ToArray())
+    End Sub
+
+    Private Sub ReloadDrives()
+        DestinationCheckedListBox.Items.Clear()
+        Dim failed = 0
+        For Each drive In DriveInfo.GetDrives()
+            Try
+                If drive.DriveType <> DriveType.Removable OrElse Not drive.IsReady Then Continue For
+                Dim volume = NativeVolume.VolumeName(drive.Name)
+                DestinationCheckedListBox.Items.Add(New TargetVolume(drive.Name, volume, drive.VolumeLabel, drive.TotalSize), False)
+            Catch ex As IOException
+                failed += 1
+            Catch ex As UnauthorizedAccessException
+                failed += 1
+            Catch ex As Win32Exception
+                failed += 1
+            End Try
+        Next
+        If failed > 0 Then ProgressLabel.Text = "Some drives unavailable"
+    End Sub
+
+    Private Sub RefreshDrivesButton_Click(sender As Object, e As EventArgs) Handles RefreshDrivesButton.Click
+        ProgressLabel.Text = "Ready"
+        ReloadDrives()
     End Sub
 
     Private Async Sub CopyButton_Click(sender As Object, e As EventArgs) Handles CopyButton.Click
-        ' Disable buttons when copying is in progress
-        isCopyInProgress = True
-        SourceButton.Enabled = False
-        FileSystemComboBox.Enabled = False
-        LabelTextBox.Enabled = False
-        RefreshDrivesButton.Enabled = False
-        DestinationCheckedListBox.Enabled = False
-        ConcurrencyComboBox.Enabled = False
-        CopyButton.Enabled = False
-
-        ' Reset the progress bar
-        ProgressBar.Minimum = 0
-        ProgressBar.Maximum = 1
-        ProgressBar.Value = 0
-
-        ' Start timer
-        Dim sw As New Stopwatch()
-        sw.Start()
-
-        ' Await the async method directly
-        Await Task.Run(Function() PerformFormatAndCopy())
-
-        ' Stop timer and calculate time in minutes
-        sw.Stop()
-        Dim completedTime As String = String.Format("{0:0.0} minutes", sw.Elapsed.TotalMinutes)
-
-        ' Formatting and copying has completed
-        ProgressLabel.Text = "Done: " & completedTime
-
-        ' Re-enable buttons
-        isCopyInProgress = False
-        SourceButton.Enabled = True
-        FileSystemComboBox.Enabled = True
-        LabelTextBox.Enabled = True
-        RefreshDrivesButton.Enabled = True
-        DestinationCheckedListBox.Enabled = True
-        ConcurrencyComboBox.Enabled = True
-        CopyButton.Enabled = True
+        Await RunJobAsync(False)
     End Sub
 
+    Private Async Sub FormatOnly(sender As Object, e As EventArgs)
+        Await RunJobAsync(True)
+    End Sub
 
-    Private Async Function PerformFormatAndCopy() As Task
+    Private Sub CancelJob(sender As Object, e As EventArgs)
+        If currentJob Is Nothing Then Return
+        currentJob.Cancel()
+        cancelButton.Enabled = False
+        ProgressLabel.Text = "Canceling..."
+    End Sub
+
+    Private Sub Form1_FormClosing(sender As Object, e As FormClosingEventArgs) Handles MyBase.FormClosing
+        If currentJob Is Nothing Then Return
+        e.Cancel = True
+        CancelJob(sender, EventArgs.Empty)
+    End Sub
+
+    Private Sub SetRunning(running As Boolean)
+        For Each control In New Control() {SourceGroupBox, DestinationGroupBox, ConcurrencyComboBox, CopyButton, formatOnlyButton}
+            control.Enabled = Not running
+        Next
+        cancelButton.Enabled = running
+    End Sub
+
+    Private Async Function RunJobAsync(formatOnly As Boolean) As Task
+        If currentJob IsNot Nothing Then Return
+        Dim targets = DestinationCheckedListBox.CheckedItems.Cast(Of TargetVolume).ToArray()
+        Dim sourcePaths = sources.ToArray()
+        Dim system = FileSystemComboBox.Text
+        Dim label = LabelTextBox.Text
+        Dim concurrency As Integer
+        If Not Integer.TryParse(ConcurrencyComboBox.Text, concurrency) Then concurrency = 1
+        concurrency = Math.Max(1, Math.Min(16, concurrency))
+        If targets.Length = 0 Then
+            MessageBox.Show(Me, "Check the USB drives you intend to erase.", Text)
+            Return
+        End If
+
+        Dim cts As New CancellationTokenSource()
+        currentJob = cts
+        SetRunning(True)
+        ProgressLabel.Text = "Checking..."
+        ProgressBar.Value = 0
         Try
-            ' Get all the removable drives
-            Dim usbDrives = DriveInfo.GetDrives().Where(
-                Function(d) d.DriveType = DriveType.Removable AndAlso d.IsReady
-            ).ToList()
+            Dim token = cts.Token
+            Dim entries = Await Task.Run(Function() Preflight(targets, sourcePaths, system, label, formatOnly, token), token)
+            token.ThrowIfCancellationRequested()
 
-            ' Stop if no removable drives found
-            If usbDrives.Count = 0 Then
-                Invoke(Sub() MessageBox.Show("No USB drives detected."))
-                Exit Function
+            Dim action As String = If(formatOnly, "Format only (no files will be copied).",
+                                      "Format and copy " & entries.Where(Function(entry) Not entry.IsDirectory).Count().ToString(CultureInfo.CurrentCulture) & " files to each drive.")
+            Dim driveList = String.Join(Environment.NewLine, targets.Select(Function(target) target.ToString()))
+            Dim prompt = "All existing data on these drives will be erased." & Environment.NewLine & Environment.NewLine &
+                         driveList & Environment.NewLine & Environment.NewLine & action & Environment.NewLine &
+                         "Filesystem: " & system & "   Label: " & If(label.Length = 0, "(none)", label)
+            If MessageBox.Show(Me, prompt, If(formatOnly, "Confirm format only", "Confirm format and copy"),
+                               MessageBoxButtons.YesNo, MessageBoxIcon.Warning, MessageBoxDefaultButton.Button2) <> DialogResult.Yes Then
+                ProgressLabel.Text = "No drives erased"
+                Return
             End If
 
-            ' Only use the drives that are checked in the drive list
-            Dim selectedLetters As New HashSet(Of String)(
-                    DestinationCheckedListBox.CheckedItems.
-                        Cast(Of String)().
-                        Select(Function(item) item.Substring(0, 3).ToUpper()) ' Ex: "E:\"
-                )
-
-                ' Remove any drive from usbDrives that is not in the checked items
-                usbDrives = usbDrives.Where(
-                    Function(d) selectedLetters.Contains(d.Name.ToUpper())
-                ).ToList()
-
-            ' Show message if none of the selected drives are currently available
-            If usbDrives.Count = 0 Then
-                Invoke(Sub() MessageBox.Show("No USB drives were selected."))
-                Exit Function
-            End If
-
-            Dim fileSystem As String = String.Empty
-            Dim volumeLabel As String = String.Empty
-            Invoke(Sub()
-                       fileSystem = FileSystemComboBox.Text
-                       volumeLabel = LabelTextBox.Text
-                       ProgressBar.Minimum = 0
-                       ProgressBar.Maximum = usbDrives.Count
-                       ProgressBar.Value = 0
-                   End Sub)
-
-            Dim successfulFormats As Integer = 0
-
-            For Each drive In usbDrives
-                Dim driveLetter = drive.RootDirectory.FullName.TrimEnd("\"c)
-
-                Try
-                    ' Create the command to format the drive and add a drive letter
-                    Dim formatCmd = $"format {driveLetter} /FS:{fileSystem} /Q /Y"
-                    Dim psi As New ProcessStartInfo("cmd.exe", "/C " & formatCmd) With {
-                    .UseShellExecute = False,
-                    .Verb = "runas",
-                    .CreateNoWindow = True
-                }
-
-                    ' Formatting has started
-                    ProgressLabel.Text = "Formatting"
-
-                    ' Format the drive
-                    Using proc As Process = Process.Start(psi)
-                        proc.WaitForExit()
-
-                        ' Check if drive format was successful
-                        If proc.ExitCode = 0 Then
-                            ' Create the command to label the drive
-                            Dim labelCmd = $"label {driveLetter} {volumeLabel}"
-                            Dim labelPsi As New ProcessStartInfo("cmd.exe", "/C " & labelCmd) With {
-                                .UseShellExecute = False,
-                                .Verb = "runas",
-                                .CreateNoWindow = True
-                            }
-
-                            ' Label the drive
-                            Process.Start(labelPsi)
-
-                            ' Increase the progress bar countif format and label were successful
-                            successfulFormats += 1
-                            Invoke(Sub() ProgressBar.Value = successfulFormats)
-                        Else
-                            Invoke(Sub() MessageBox.Show($"Format failed on drive {driveLetter} with exit code: {proc.ExitCode}"))
-                        End If
-                    End Using
-                Catch ex As Exception
-                    Invoke(Sub() MessageBox.Show($"Failed to format {driveLetter}: {ex.Message}"))
-                End Try
-            Next
-
-            ' Progress bar is based on number of removable drives and number of files being copied
-            Dim sourceFiles = New String() {}
-            Invoke(Sub()
-                       sourceFiles = SourceRichTextBox.Lines
-                       ProgressBar.Minimum = 0
-                       ProgressBar.Maximum = sourceFiles.Length * usbDrives.Count
-                       ProgressBar.Value = 0
-                   End Sub)
-
-            ' Stop if no files were selected to copy
-            If sourceFiles.Length = 0 Then
-                Invoke(Sub() MessageBox.Show("No source files to copy."))
-                Exit Function
-            End If
-
-            ' Copy the files to each removable drive
-            Dim maxConcurrency As Integer = 1
-            Invoke(Sub()
-                       Integer.TryParse(ConcurrencyComboBox.Text, maxConcurrency)
-                       If maxConcurrency < 1 Then maxConcurrency = 1
-                   End Sub)
-
-            Dim semaphore As New SemaphoreSlim(maxConcurrency)
-            Dim copyTasks As New List(Of Task)
-
-            For Each drive In usbDrives
-                Dim driveCopyTask As Task = Task.Run(Async Function()
-                                                         Await semaphore.WaitAsync()
-                                                         Try
-                                                             For Each filePath In sourceFiles
-                                                                 Dim fileInfo As New FileInfo(filePath)
-                                                                 If fileInfo.Exists Then
-                                                                     Try
-                                                                         Invoke(Sub() ProgressLabel.Text = $"Copying")
-                                                                         Dim destPath = Path.Combine(drive.RootDirectory.FullName, Path.GetFileName(filePath))
-                                                                         File.Copy(fileInfo.FullName, destPath, True)
-                                                                     Catch ex As Exception
-                                                                         Invoke(Sub() MessageBox.Show($"Failed to copy: {filePath} to {drive.Name}: {ex.Message}"))
-                                                                     End Try
-                                                                 Else
-                                                                     Invoke(Sub() MessageBox.Show("File not found: " & fileInfo.FullName))
-                                                                 End If
-                                                                 Invoke(Sub() ProgressBar.Value += 1)
-                                                             Next
-                                                         Finally
-                                                             semaphore.Release()
-                                                         End Try
-                                                     End Function)
-                copyTasks.Add(driveCopyTask)
-            Next
-
-            Await Task.WhenAll(copyTasks)
-
-
-            ' Show the updated volume labels
-            DestinationCheckedListBox.Items.Clear() ' Clear all items first
-            usbDrives = DriveInfo.GetDrives().Where(
-                Function(d) d.DriveType = DriveType.Removable AndAlso d.IsReady
-            ).ToList()
-            For Each drive In usbDrives
-                DestinationCheckedListBox.Items.Add(drive.Name & " (" & drive.VolumeLabel & ")", True)
-            Next
-
-            ' Check if the alert sound is enabled
+            ProgressBar.Maximum = targets.Length
+            Dim progress As IProgress(Of String) = New Progress(Of String)(Sub(stage)
+                If Not token.IsCancellationRequested Then ProgressLabel.Text = stage
+            End Sub)
+            Dim completed As IProgress(Of Integer) = New Progress(Of Integer)(Sub(unused)
+                ProgressBar.Value = Math.Min(ProgressBar.Maximum, ProgressBar.Value + 1)
+            End Sub)
+            Dim results = Await ExecuteJobAsync(targets, entries, system, label, formatOnly, concurrency, progress, completed, token)
+            ProgressLabel.Text = If(token.IsCancellationRequested, "Canceled", "Finished")
+            ReloadDrives()
             If alert Then
-                ' Play the alert sound
-                Invoke(Sub()
-                           Dim player As New SoundPlayer(My.Resources.Ring10)
-                           player.Play()
-                       End Sub)
+                Using player As New SoundPlayer(My.Resources.Ring10)
+                    player.PlaySync()
+                End Using
             End If
-
+            ShowResults(results)
+        Catch ex As OperationCanceledException
+            ProgressLabel.Text = "Canceled"
         Catch ex As Exception
-            Invoke(Sub() MessageBox.Show("Error: " & ex.Message))
+            ProgressLabel.Text = "Stopped"
+            MessageBox.Show(Me, ex.Message, Text, MessageBoxButtons.OK, MessageBoxIcon.Warning)
+        Finally
+            SetRunning(False)
+            currentJob = Nothing
+            cts.Dispose()
+        End Try
+    End Function
+
+    Private Sub ShowResults(results As IEnumerable(Of String))
+        Using report As New Form() With {
+            .Text = "USB Copier results", .StartPosition = FormStartPosition.CenterParent,
+            .ClientSize = New Size(640, 360), .MinimizeBox = False, .MaximizeBox = False
+        }
+            Dim content As New TextBox() With {
+                .Multiline = True, .ReadOnly = True, .Dock = DockStyle.Fill, .ScrollBars = ScrollBars.Vertical,
+                .Text = String.Join(Environment.NewLine & Environment.NewLine, results)
+            }
+            Dim closeReport As New Button() With {.Text = "Close", .Dock = DockStyle.Bottom, .DialogResult = DialogResult.OK}
+            report.Controls.Add(content)
+            report.Controls.Add(closeReport)
+            report.AcceptButton = closeReport
+            report.CancelButton = closeReport
+            report.ShowDialog(Me)
+        End Using
+    End Sub
+
+    Private Shared Function Preflight(targets As TargetVolume(), sourcePaths As String(), system As String, label As String,
+                                      formatOnly As Boolean, token As CancellationToken) As List(Of CopyEntry)
+        FormatToken(system)
+        Dim maxLabel = If(system = "NTFS", 32, 11)
+        If label.Length > maxLabel OrElse label.Any(Function(ch) Char.IsControl(ch) OrElse "\/:*?""<>|".Contains(ch)) Then
+            Throw New IOException("Enter a valid " & system & " volume label (" & maxLabel & " characters maximum).")
+        End If
+        Dim volumeIds As New HashSet(Of String)(targets.Select(Function(target) target.VolumePath), PathComparer)
+        If volumeIds.Count <> targets.Length Then Throw New IOException("The same destination volume was selected more than once. Refresh the drive list.")
+
+        For Each target In targets
+            token.ThrowIfCancellationRequested()
+            CheckTarget(target)
+        Next
+        If formatOnly Then Return New List(Of CopyEntry)()
+        If sourcePaths.Length = 0 Then Throw New IOException("Add files or folders before using Format & Copy. No drives were erased.")
+
+        Dim manifest As New List(Of CopyEntry)()
+        Dim usedNames As New HashSet(Of String)(PathComparer)
+        For Each source In sourcePaths
+            token.ThrowIfCancellationRequested()
+            SafeSource(source, volumeIds)
+            Dim topLevelName = Path.GetFileName(source)
+            If String.IsNullOrEmpty(topLevelName) Then Throw New IOException("Select a folder or file, not an entire drive: " & source)
+            AddManifestEntry(source, topLevelName, manifest, usedNames, token)
+        Next
+
+        Dim totalSize As Long = 0
+        For Each entry In manifest
+            token.ThrowIfCancellationRequested()
+            If Not entry.IsDirectory Then
+                If (system = "FAT32" OrElse system = "FAT16") AndAlso entry.Length > UInteger.MaxValue Then
+                    Throw New IOException("File is too large for " & system & ": " & entry.Source)
+                End If
+                For Each target In targets
+                    If entry.Length > target.Size - totalSize Then
+                        Throw New IOException("The selected files exceed the capacity of " & target.Root & ". No drives were erased.")
+                    End If
+                Next
+                totalSize += entry.Length
+            End If
+        Next
+        Return manifest
+    End Function
+
+    Private Shared Sub SafeSource(source As String, targets As HashSet(Of String))
+        Dim root = Path.GetPathRoot(source)
+        If root Is Nothing OrElse root.Length <> 3 OrElse Not Char.IsLetter(root(0)) OrElse root.Substring(1) <> ":\" OrElse
+           New DriveInfo(root).DriveType = DriveType.Network Then
+            Throw New IOException("Use local files and folders. A source volume could not be verified: " & source)
+        End If
+        CheckSourceAttributes(source)
+        Dim parent = Path.GetDirectoryName(source)
+        While Not String.IsNullOrEmpty(parent) AndAlso Not PathComparer.Equals(parent, root)
+            CheckSourceAttributes(parent)
+            parent = Path.GetDirectoryName(parent)
+        End While
+        If targets.Contains(NativeVolume.VolumeName(NativeVolume.MountPoint(source))) Then
+            Throw New IOException("A source is on a drive selected for erasing: " & source)
+        End If
+    End Sub
+
+    Private Shared Function CheckSourceAttributes(path As String) As FileAttributes
+        Dim attributes = File.GetAttributes(path)
+        If (attributes And FileAttributes.ReparsePoint) <> 0 Then
+            Throw New IOException("Links, junctions, and other redirected files or folders are not copied: " & path)
+        End If
+        Return attributes
+    End Function
+
+    Private Shared Sub AddManifestEntry(path As String, relative As String, manifest As List(Of CopyEntry),
+                                         names As HashSet(Of String), token As CancellationToken)
+        token.ThrowIfCancellationRequested()
+        Dim isDirectory = (CheckSourceAttributes(path) And FileAttributes.Directory) <> 0
+        If Not names.Add(relative) Then Throw New IOException("Two selections would use the same USB path: " & relative)
+        Dim length As Long = If(isDirectory, 0L, New FileInfo(path).Length)
+        If Not isDirectory Then
+            ' Check actual read access before allowing any drive to be erased.
+            Using stream As New FileStream(path, FileMode.Open, FileAccess.Read, FileShare.Read)
+                If stream.Length <> length Then Throw New IOException("A source file changed during preflight: " & path)
+            End Using
+        End If
+        manifest.Add(New CopyEntry(path, relative, isDirectory, length))
+        If Not isDirectory Then Return
+        For Each child In Directory.EnumerateFileSystemEntries(path)
+            AddManifestEntry(child, IO.Path.Combine(relative, IO.Path.GetFileName(child)), manifest, names, token)
+        Next
+    End Sub
+
+    Private Shared Sub CheckTarget(target As TargetVolume, Optional requireOriginalSize As Boolean = True)
+        Dim drive As New DriveInfo(target.Root)
+        If drive.DriveType <> DriveType.Removable OrElse Not drive.IsReady OrElse
+           Not PathComparer.Equals(NativeVolume.VolumeName(target.Root), target.VolumePath) OrElse
+           (requireOriginalSize AndAlso drive.TotalSize <> target.Size) Then
+            Throw New IOException("The checked drive is no longer at " & target.Root & ". Refresh and select it again.")
+        End If
+    End Sub
+
+    Private Shared Function FormatToken(system As String) As String
+        Select Case system
+            Case "FAT16"
+                Return "FAT"
+            Case "NTFS", "exFAT", "FAT32"
+                Return system
+            Case Else
+                Throw New IOException("Select a supported filesystem.")
+        End Select
+    End Function
+
+    Private Shared Async Function ExecuteJobAsync(targets As TargetVolume(), entries As List(Of CopyEntry), system As String,
+                                                   label As String, formatOnly As Boolean, concurrency As Integer,
+                                                   progress As IProgress(Of String), completed As IProgress(Of Integer),
+                                                   token As CancellationToken) As Task(Of String())
+        Using formatGate As New SemaphoreSlim(1), workGate As New SemaphoreSlim(concurrency)
+            Dim volumeIds As New HashSet(Of String)(targets.Select(Function(target) target.VolumePath), PathComparer)
+            Dim tasks As New List(Of Task(Of String))()
+            For Each target In targets
+                Dim targetForTask = target
+                tasks.Add(Task.Run(Function() ProcessVolumeAsync(targetForTask, entries, volumeIds, system, label,
+                                                                formatOnly, formatGate, workGate, progress, completed, token)))
+            Next
+            Return Await Task.WhenAll(tasks).ConfigureAwait(False)
+        End Using
+    End Function
+
+    Private Shared Async Function ProcessVolumeAsync(target As TargetVolume, entries As List(Of CopyEntry),
+                                                      volumeIds As HashSet(Of String), system As String, label As String,
+                                                      formatOnly As Boolean, formatGate As SemaphoreSlim, workGate As SemaphoreSlim,
+                                                      progress As IProgress(Of String), completed As IProgress(Of Integer),
+                                                      token As CancellationToken) As Task(Of String)
+        Dim stage = "Before format"
+        Dim formatStarted = False
+        Dim formatted = False
+        Dim copied As Integer = 0
+        Try
+            Await workGate.WaitAsync(token).ConfigureAwait(False)
+            Try
+                Await formatGate.WaitAsync(token).ConfigureAwait(False)
+                Try
+                    For Each entry In entries
+                        token.ThrowIfCancellationRequested()
+                        SafeSource(entry.Source, volumeIds)
+                        If Not entry.IsDirectory AndAlso New FileInfo(entry.Source).Length <> entry.Length Then
+                            Throw New IOException("A source file changed after confirmation: " & entry.Source)
+                        End If
+                    Next
+                    CheckTarget(target)
+                    Dim program = Path.Combine(Environment.SystemDirectory, "format.com")
+                    ' The approved GUID, not a potentially reassigned letter, is passed to format.
+                    Dim volumeArg = target.VolumePath.TrimEnd("\"c)
+                    Dim arguments = volumeArg & " /FS:" & FormatToken(system) & " /Q /Y"
+                    token.ThrowIfCancellationRequested()
+                    stage = "Format"
+                    progress.Report("Formatting " & target.Root)
+                    Using process = Process.Start(New ProcessStartInfo(program, arguments) With {
+                        .UseShellExecute = False, .CreateNoWindow = True, .RedirectStandardInput = True
+                    })
+                        If process Is Nothing Then Throw New IOException("Windows could not start format.")
+                        formatStarted = True
+                        process.StandardInput.Close()
+                        ' Do not kill an in-flight format on cancellation.
+                        process.WaitForExit()
+                        If process.ExitCode <> 0 Then Throw New IOException("Windows format returned " & process.ExitCode & ".")
+                        formatted = True
+                    End Using
+                Finally
+                    formatGate.Release()
+                End Try
+
+                token.ThrowIfCancellationRequested()
+                stage = "Label"
+                CheckTarget(target, False)
+                If label.Length > 0 Then NativeVolume.ApplyLabel(target.VolumePath, label)
+                If formatOnly Then Return target.ToString() & ": formatted successfully."
+
+                stage = "Copy"
+                Dim drive As New DriveInfo(target.Root)
+                Dim required = entries.Where(Function(entry) Not entry.IsDirectory).Sum(Function(entry) entry.Length)
+                If required > drive.AvailableFreeSpace Then Throw New IOException("There is not enough free space after formatting.")
+                progress.Report("Copying to " & target.Root)
+                For Each entry In entries
+                    token.ThrowIfCancellationRequested()
+                    CheckTarget(target, False)
+                    SafeSource(entry.Source, volumeIds)
+                    Dim destination = target.VolumePath & entry.RelativePath
+                    If entry.IsDirectory Then
+                        NativeVolume.MakeDirectory(destination)
+                    Else
+                        If New FileInfo(entry.Source).Length <> entry.Length Then
+                            Throw New IOException("A source file changed after confirmation: " & entry.Source)
+                        End If
+                        NativeVolume.CopySafely(entry.Source, destination, token)
+                        copied += 1
+                    End If
+                Next
+                Return target.ToString() & ": formatted and copied " & copied & " file(s)."
+            Finally
+                workGate.Release()
+            End Try
+        Catch ex As OperationCanceledException
+            Return target.ToString() & If(formatted, ": canceled after formatting; " & copied & " complete file(s) copied.",
+                                          ": canceled before formatting.")
+        Catch ex As Exception
+            Dim state = If(formatted, "drive erased; " & copied & " complete file(s) copied",
+                           If(formatStarted, "format started; drive contents may have changed", "format not started"))
+            Return target.ToString() & ": " & stage & " failed (" & state & "). " & ex.Message
+        Finally
+            completed.Report(1)
         End Try
     End Function
 
     Private Sub AlertButton_Click(sender As Object, e As EventArgs) Handles AlertButton.Click
-        ' Toggle the alert when clicked
         alert = Not alert
         AlertButton.BackgroundImage = If(alert, My.Resources.sound_on, My.Resources.sound_off)
     End Sub
 
-    Private Sub LabelTextBox_TextChanged(sender As Object, e As EventArgs) Handles LabelTextBox.TextChanged
-        ' Prevent volume label from being too long
-        If FileSystemComboBox.Text = "NTFS" AndAlso LabelTextBox.Text.Length > 32 Then
-            MessageBox.Show("The volume label cannot be longer" & vbCrLf & "than 32 characters for NTFS", "Label Too Long", MessageBoxButtons.OK, MessageBoxIcon.Warning)
-            LabelTextBox.Text = LabelTextBox.Text.Substring(0, 32)
-            LabelTextBox.SelectionStart = LabelTextBox.Text.Length ' Maintain cursor position
-        ElseIf (FileSystemComboBox.Text = "exFAT" OrElse
-            FileSystemComboBox.Text = "FAT16" OrElse
-            FileSystemComboBox.Text = "FAT32") AndAlso
-            LabelTextBox.Text.Length > 11 Then
-            MessageBox.Show("The volume label cannot be longer" & vbCrLf & "than 11 characters for FAT", "Label Too Long", MessageBoxButtons.OK, MessageBoxIcon.Warning)
-            LabelTextBox.Text = LabelTextBox.Text.Substring(0, 11)
-            LabelTextBox.SelectionStart = LabelTextBox.Text.Length ' Maintain cursor position
-        End If
-    End Sub
-
-    Private Sub FileSystemComboBox_SelectedIndexChanged(sender As Object, e As EventArgs) Handles FileSystemComboBox.SelectedIndexChanged
-        ' Prevent volume label from being too long
-        If FileSystemComboBox.Text = "NTFS" AndAlso LabelTextBox.Text.Length > 32 Then
-            MessageBox.Show("The volume label cannot be longer" & vbCrLf & "than 32 characters for NTFS", "Label Too Long", MessageBoxButtons.OK, MessageBoxIcon.Warning)
-            LabelTextBox.Text = LabelTextBox.Text.Substring(0, 32)
-            LabelTextBox.SelectionStart = LabelTextBox.Text.Length ' Maintain cursor position
-        ElseIf (FileSystemComboBox.Text = "exFAT" OrElse
-            FileSystemComboBox.Text = "FAT16" OrElse
-            FileSystemComboBox.Text = "FAT32") AndAlso
-            LabelTextBox.Text.Length > 11 Then
-            MessageBox.Show("The volume label cannot be longer" & vbCrLf & "than 11 characters for FAT", "Label Too Long", MessageBoxButtons.OK, MessageBoxIcon.Warning)
-            LabelTextBox.Text = LabelTextBox.Text.Substring(0, 11)
-            LabelTextBox.SelectionStart = LabelTextBox.Text.Length ' Maintain cursor position
-        End If
-    End Sub
-
-    Private Sub FormatProgressLabel_Click(sender As Object, e As EventArgs)
-
-    End Sub
-
     Private Sub ConcurrencyComboBox_SelectedIndexChanged(sender As Object, e As EventArgs) Handles ConcurrencyComboBox.SelectedIndexChanged
-        Dim concurrencyNumber As String = ConcurrencyComboBox.SelectedItem
-        If ConcurrencyComboBox.SelectedItem = "1" Then
-            ConcurrencyBottomLabel.Text = "drive at a time"
-        Else
-            ConcurrencyBottomLabel.Text = "drives at a time"
-        End If
+        ConcurrencyBottomLabel.Text = If(ConcurrencyComboBox.Text = "1", "drive at a time", "drives at a time")
     End Sub
 
-    Private Sub RefreshDrivesButton_Click(sender As Object, e As EventArgs) Handles RefreshDrivesButton.Click
-        ' Clear the list of drives
-        DestinationCheckedListBox.Items.Clear()
+    Private NotInheritable Class NativeVolume
+        Private Delegate Function CopyProgress(total As Long, transferred As Long, streamSize As Long, streamTransferred As Long,
+                                               streamNumber As UInteger, callbackReason As UInteger, sourceFile As IntPtr,
+                                               destinationFile As IntPtr, data As IntPtr) As UInteger
 
-        ' Get all ready removable drives (USBs)
-        Dim usbDrives = DriveInfo.GetDrives().Where(
-            Function(d) d.DriveType = DriveType.Removable AndAlso d.IsReady
-        ).ToList()
+        <DllImport("kernel32.dll", CharSet:=CharSet.Unicode, SetLastError:=True, ExactSpelling:=True)>
+        Private Shared Function GetVolumeNameForVolumeMountPointW(mount As String, buffer As StringBuilder, chars As UInteger) As Boolean
+        End Function
 
-        ' Add each drive to the CheckedListBox
-        For Each drive In usbDrives
-            DestinationCheckedListBox.Items.Add(drive.Name & " (" & drive.VolumeLabel & ")", True)
-        Next
+        <DllImport("kernel32.dll", CharSet:=CharSet.Unicode, SetLastError:=True, ExactSpelling:=True)>
+        Private Shared Function GetVolumePathNameW(path As String, buffer As StringBuilder, chars As UInteger) As Boolean
+        End Function
 
-        ' Set the progress label back to ready
-        If ProgressLabel.Text IsNot "Ready" Then
-            ProgressLabel.Text = "Ready"
-        End If
-    End Sub
+        <DllImport("kernel32.dll", CharSet:=CharSet.Unicode, SetLastError:=True, ExactSpelling:=True)>
+        Private Shared Function SetVolumeLabelW(root As String, label As String) As Boolean
+        End Function
+
+        <DllImport("kernel32.dll", CharSet:=CharSet.Unicode, SetLastError:=True, ExactSpelling:=True)>
+        Private Shared Function CreateDirectoryW(path As String, security As IntPtr) As Boolean
+        End Function
+
+        <DllImport("kernel32.dll", CharSet:=CharSet.Unicode, SetLastError:=True, ExactSpelling:=True)>
+        Private Shared Function CopyFileExW(source As String, destination As String, progressRoutine As CopyProgress,
+                                             data As IntPtr, cancel As IntPtr, flags As UInteger) As Boolean
+        End Function
+
+        <DllImport("kernel32.dll", CharSet:=CharSet.Unicode, SetLastError:=True, ExactSpelling:=True)>
+        Private Shared Function MoveFileExW(existing As String, newName As String, flags As UInteger) As Boolean
+        End Function
+
+        <DllImport("kernel32.dll", CharSet:=CharSet.Unicode, SetLastError:=True, ExactSpelling:=True)>
+        Private Shared Function DeleteFileW(path As String) As Boolean
+        End Function
+
+        <DllImport("kernel32.dll", CharSet:=CharSet.Unicode, SetLastError:=True, ExactSpelling:=True)>
+        Private Shared Function SetFileAttributesW(path As String, attributes As UInteger) As Boolean
+        End Function
+
+        Public Shared Function VolumeName(mount As String) As String
+            Dim buffer As New StringBuilder(1024)
+            If Not GetVolumeNameForVolumeMountPointW(mount, buffer, CUInt(buffer.Capacity)) Then Throw New Win32Exception()
+            Dim name = buffer.ToString()
+            Dim identifier As Guid
+            Const prefix As String = "\\?\Volume{"
+            If Not name.StartsWith(prefix, StringComparison.OrdinalIgnoreCase) OrElse
+               Not name.EndsWith("}\", StringComparison.Ordinal) OrElse
+               Not Guid.TryParseExact(name.Substring(prefix.Length, name.Length - prefix.Length - 2), "D", identifier) Then
+                Throw New IOException("Windows did not return a recognized volume identifier for " & mount)
+            End If
+            Return name
+        End Function
+
+        Public Shared Function MountPoint(path As String) As String
+            Dim buffer As New StringBuilder(32768)
+            If Not GetVolumePathNameW(path, buffer, CUInt(buffer.Capacity)) Then Throw New Win32Exception()
+            Return buffer.ToString()
+        End Function
+
+        Public Shared Sub ApplyLabel(root As String, label As String)
+            If Not SetVolumeLabelW(root, label) Then Throw New Win32Exception()
+        End Sub
+
+        Public Shared Sub MakeDirectory(path As String)
+            If Not CreateDirectoryW(path, IntPtr.Zero) Then Throw New Win32Exception()
+        End Sub
+
+        Public Shared Sub CopySafely(source As String, destination As String, token As CancellationToken)
+            Dim separator = destination.LastIndexOf("\"c)
+            Dim partial = destination.Substring(0, separator + 1) & ".usb-copier-" & Guid.NewGuid().ToString("N") & ".partial"
+            Dim shouldClean As Boolean = False
+            token.ThrowIfCancellationRequested()
+            Try
+                ' COPY_FILE_FAIL_IF_EXISTS. The callback's PROGRESS_CANCEL asks Windows to delete its partial copy.
+                Dim callback As CopyProgress = Function(total, transferred, streamSize, streamTransferred, streamNumber,
+                                                       callbackReason, sourceFile, destinationFile, data)
+                                                   Return If(token.IsCancellationRequested, 1UI, 0UI)
+                                               End Function
+                If Not CopyFileExW(source, partial, callback, IntPtr.Zero, IntPtr.Zero, 1UI) Then
+                    Dim errorCode = Marshal.GetLastWin32Error()
+                    shouldClean = errorCode <> 80 AndAlso errorCode <> 183
+                    token.ThrowIfCancellationRequested()
+                    Throw New IOException("Could not copy " & source & ": " & New Win32Exception(errorCode).Message)
+                End If
+                shouldClean = True
+                token.ThrowIfCancellationRequested()
+                ' No overwrite: a late collision fails rather than replacing data.
+                If Not MoveFileExW(partial, destination, 0UI) Then Throw New Win32Exception()
+                shouldClean = False
+            Finally
+                If shouldClean AndAlso Not DeleteFileW(partial) Then
+                    Dim errorCode = Marshal.GetLastWin32Error()
+                    If errorCode <> 2 AndAlso errorCode <> 3 Then
+                        ' A copied read-only attribute can prevent cleanup.
+                        SetFileAttributesW(partial, 128UI)
+                        If Not DeleteFileW(partial) Then
+                            errorCode = Marshal.GetLastWin32Error()
+                            If errorCode <> 2 AndAlso errorCode <> 3 Then
+                                Throw New IOException("A partial file could not be removed: " & partial)
+                            End If
+                        End If
+                    End If
+                End If
+            End Try
+        End Sub
+    End Class
 End Class

@@ -16,6 +16,9 @@ jobs:
       - name: Check the window layout without starting a USB job
         shell: powershell
         run: ./tests/window-layout.ps1
+      - name: Test combined job progress without touching USB drives
+        shell: powershell
+        run: ./tests/job-progress.ps1
       - name: Upload unsigned test executable (not a release)
         uses: actions/upload-artifact@v4
         with:

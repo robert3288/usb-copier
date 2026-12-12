@@ -25,6 +25,8 @@ Public Class Form1
     Private ReadOnly clearButton As New Button()
     Private ReadOnly formatOnlyButton As New Button()
     Private ReadOnly cancelJobButton As New Button()
+    Private ReadOnly progressMeasure As New Label() With {.Name = "ProgressMeasure", .AutoSize = True}
+    Private ReadOnly formatSummary As New Label() With {.Name = "FormatSummary", .AutoSize = True}
     Private currentJob As CancellationTokenSource
     Private alert As Boolean
     Private Shared ReadOnly PathComparer As StringComparer = StringComparer.OrdinalIgnoreCase
@@ -197,18 +199,28 @@ Public Class Form1
         ToolTip1.SetToolTip(AlertButton, "Play a sound when the job is finished")
         preferences.Controls.Add(AlertButton, 3, 0)
 
-        Dim statusLayout = NewGrid(1, 2)
+        Dim statusLayout = NewGrid(2, 3)
         statusLayout.AutoSize = True
         statusLayout.Margin = New Padding(0, 8, 0, 10)
         statusLayout.ColumnStyles.Add(New ColumnStyle(SizeType.Percent, 100.0F))
-        statusLayout.RowStyles.Add(New RowStyle(SizeType.AutoSize))
-        statusLayout.RowStyles.Add(New RowStyle(SizeType.AutoSize))
+        statusLayout.ColumnStyles.Add(New ColumnStyle(SizeType.AutoSize))
+        For index As Integer = 0 To 2
+            statusLayout.RowStyles.Add(New RowStyle(SizeType.AutoSize))
+        Next
         ProgressLabel.Margin = New Padding(0, 0, 0, 4)
+        progressMeasure.Margin = New Padding(12, 0, 0, 4)
+        progressMeasure.Anchor = AnchorStyles.Right
+        formatSummary.Margin = New Padding(0, 4, 0, 0)
         ProgressBar.Dock = DockStyle.Fill
         ProgressBar.MinimumSize = New Size(0, 16)
         ProgressBar.Margin = New Padding(0)
+        ProgressBar.Maximum = 1000
         statusLayout.Controls.Add(ProgressLabel, 0, 0)
+        statusLayout.Controls.Add(progressMeasure, 1, 0)
         statusLayout.Controls.Add(ProgressBar, 0, 1)
+        statusLayout.SetColumnSpan(ProgressBar, 2)
+        statusLayout.Controls.Add(formatSummary, 0, 2)
+        statusLayout.SetColumnSpan(formatSummary, 2)
         window.Controls.Add(statusLayout, 0, 3)
 
         Dim operations = NewGrid(4, 1)
@@ -316,6 +328,9 @@ Public Class Form1
 
     Private Sub RefreshDrivesButton_Click(sender As Object, e As EventArgs) Handles RefreshDrivesButton.Click
         ProgressLabel.Text = "Ready"
+        progressMeasure.Text = ""
+        formatSummary.Text = ""
+        ProgressBar.Value = 0
         ReloadDrives()
     End Sub
 
@@ -365,6 +380,8 @@ Public Class Form1
         currentJob = cts
         SetRunning(True)
         ProgressLabel.Text = "Checking..."
+        progressMeasure.Text = ""
+        formatSummary.Text = ""
         ProgressBar.Value = 0
         Try
             Dim token = cts.Token
@@ -383,16 +400,21 @@ Public Class Form1
                 Return
             End If
 
-            ProgressBar.Maximum = targets.Length
-            Dim progress As IProgress(Of String) = New Progress(Of String)(Sub(stage)
-                If Not token.IsCancellationRequested Then ProgressLabel.Text = stage
-            End Sub)
-            Dim completed As IProgress(Of Integer) = New Progress(Of Integer)(Sub(unused)
-                ProgressBar.Value = Math.Min(ProgressBar.Maximum, ProgressBar.Value + 1)
-            End Sub)
-            Dim results = Await ExecuteJobAsync(targets, entries, system, label, formatOnly, concurrency, progress, completed, token)
-            ProgressLabel.Text = If(token.IsCancellationRequested, "Canceled", "Finished")
+            Dim bytesPerDrive = entries.Where(Function(entry) Not entry.IsDirectory).Sum(Function(entry) CDec(entry.Length))
+            Dim progress As New JobProgress(targets.Select(Function(target) target.Root).ToArray(), bytesPerDrive, formatOnly)
+            Dim results As String()
+            Using timer As New System.Windows.Forms.Timer() With {.Interval = 100}
+                AddHandler timer.Tick, Sub(timerSender, args) RenderProgress(progress.ReadSnapshot(), token.IsCancellationRequested)
+                RenderProgress(progress.ReadSnapshot(), False)
+                timer.Start()
+                Try
+                    results = Await ExecuteJobAsync(targets, entries, system, label, formatOnly, concurrency, progress, token)
+                Finally
+                    timer.Stop()
+                End Try
+            End Using
             ReloadDrives()
+            RenderProgress(progress.ReadSnapshot(), token.IsCancellationRequested, True)
             If alert Then
                 Using player As New SoundPlayer(My.Resources.Ring10)
                     player.PlaySync()
@@ -409,6 +431,142 @@ Public Class Form1
             currentJob = Nothing
             cts.Dispose()
         End Try
+    End Function
+
+    ' Workers update per-drive counts; the UI samples them on its own timer.
+    ' Copy callbacks report a file offset, not additional bytes.
+    Private NotInheritable Class JobProgress
+        Private NotInheritable Class DriveProgress
+            Public Stage As String = ""
+            Public Formatted As Boolean
+            Public Succeeded As Boolean
+            Public Committed As Decimal
+            Public InFlight As Long
+        End Class
+
+        Private ReadOnly gate As New Object()
+        Private ReadOnly drives As New Dictionary(Of String, DriveProgress)(PathComparer)
+        Private ReadOnly totalBytes As Decimal
+        Private ReadOnly formatOnly As Boolean
+
+        Public Sub New(roots As String(), bytesPerDrive As Decimal, formatOnly As Boolean)
+            For Each root In roots
+                drives.Add(root, New DriveProgress())
+            Next
+            Me.totalBytes = bytesPerDrive * roots.Length
+            Me.formatOnly = formatOnly
+        End Sub
+
+        Public Sub SetStage(root As String, stage As String)
+            SyncLock gate
+                drives(root).Stage = stage
+            End SyncLock
+        End Sub
+
+        Public Sub MarkFormatted(root As String)
+            SyncLock gate
+                drives(root).Formatted = True
+            End SyncLock
+        End Sub
+
+        Public Sub MarkSucceeded(root As String)
+            SyncLock gate
+                drives(root).Succeeded = True
+            End SyncLock
+        End Sub
+
+        Public Sub ReportBytes(root As String, transferred As Long)
+            SyncLock gate
+                drives(root).InFlight = Math.Max(0L, transferred)
+            End SyncLock
+        End Sub
+
+        Public Sub CommitFile(root As String, length As Long)
+            SyncLock gate
+                drives(root).Committed += length
+                drives(root).InFlight = 0L
+            End SyncLock
+        End Sub
+
+        Public Function ReadSnapshot() As JobProgressSnapshot
+            SyncLock gate
+                Return New JobProgressSnapshot With {
+                    .FormatOnly = formatOnly, .DriveCount = drives.Count, .Total = totalBytes,
+                    .Formatted = drives.Values.Where(Function(drive) drive.Formatted).Count(),
+                    .Succeeded = drives.Values.Where(Function(drive) drive.Succeeded).Count(),
+                    .Transferred = Math.Min(totalBytes, drives.Values.Sum(Function(drive) drive.Committed + drive.InFlight)),
+                    .Copying = DescribeStage("Copying"),
+                    .Formatting = DescribeStage("Formatting"),
+                    .Labeling = DescribeStage("Labeling")
+                }
+            End SyncLock
+        End Function
+
+        Private Function DescribeStage(stage As String) As String
+            Dim roots = drives.Where(Function(entry) entry.Value.Stage = stage).
+                Select(Function(entry) entry.Key.TrimEnd("\"c)).OrderBy(Function(root) root, PathComparer).ToArray()
+            If roots.Length = 0 Then Return ""
+            Return roots(0) & If(roots.Length > 1, " (+" & (roots.Length - 1) & ")", "")
+        End Function
+    End Class
+
+    Private NotInheritable Class JobProgressSnapshot
+        Public FormatOnly As Boolean
+        Public DriveCount As Integer
+        Public Total As Decimal
+        Public Formatted As Integer
+        Public Succeeded As Integer
+        Public Transferred As Decimal
+        Public Copying As String
+        Public Formatting As String
+        Public Labeling As String
+    End Class
+
+    Private Sub RenderProgress(snapshot As JobProgressSnapshot, wasCanceled As Boolean, Optional finished As Boolean = False)
+        Dim formatCount = snapshot.Formatted & " of " & snapshot.DriveCount & " drives formatted"
+        Dim allSucceeded = finished AndAlso Not wasCanceled AndAlso snapshot.Succeeded = snapshot.DriveCount
+        Dim ratio As Decimal
+        If snapshot.FormatOnly Then
+            ratio = CDec(snapshot.Formatted) / snapshot.DriveCount
+            progressMeasure.Text = formatCount
+            formatSummary.Text = ""
+        Else
+            ratio = If(snapshot.Total > 0D, snapshot.Transferred / snapshot.Total, 0D)
+            Dim copyPercent = If(ratio < 1D, " (" & Math.Floor(ratio * 100D) & "%)", If(allSucceeded, " (100%)", ""))
+            progressMeasure.Text = If(snapshot.Total > 0D, FormatTransferred(snapshot.Transferred, snapshot.Total) & copyPercent, "")
+            formatSummary.Text = "Drives formatted: " & snapshot.Formatted & " of " & snapshot.DriveCount
+        End If
+        ProgressBar.Value = If(allSucceeded, ProgressBar.Maximum,
+                               Math.Min(ProgressBar.Maximum - 1, CInt(Math.Floor(ratio * ProgressBar.Maximum))))
+
+        If finished Then
+            ProgressLabel.Text = If(wasCanceled, "Canceled", If(allSucceeded, "Finished", "Finished with errors"))
+        ElseIf wasCanceled Then
+            ProgressLabel.Text = "Canceling..."
+        Else
+            Dim stages As New List(Of String)()
+            If snapshot.Copying <> "" Then
+                stages.Add(If(snapshot.Total > 0D AndAlso snapshot.Transferred >= snapshot.Total,
+                              "Finalizing " & snapshot.Copying, "Copying to " & snapshot.Copying))
+            End If
+            If snapshot.Formatting <> "" Then stages.Add("Formatting " & snapshot.Formatting)
+            If snapshot.Labeling <> "" Then stages.Add("Labeling " & snapshot.Labeling)
+            ProgressLabel.Text = If(stages.Count = 0, "Preparing drives...", String.Join(" · ", stages))
+        End If
+    End Sub
+
+    Private Shared Function FormatTransferred(transferred As Decimal, total As Decimal) As String
+        Dim divisor As Decimal = 1D
+        Dim unitIndex As Integer
+        Dim units = {"B", "KB", "MB", "GB", "TB", "PB"}
+        While unitIndex < units.Length - 1 AndAlso total / divisor >= 1000D
+            divisor *= 1000D
+            unitIndex += 1
+        End While
+        Dim precision = If(unitIndex = 0, "N0", "N1")
+        Return String.Format(CultureInfo.CurrentCulture, "{0} of {1} {2} copied",
+                             (transferred / divisor).ToString(precision, CultureInfo.CurrentCulture),
+                             (total / divisor).ToString(precision, CultureInfo.CurrentCulture), units(unitIndex))
     End Function
 
     Private Sub ShowResults(results As IEnumerable(Of String))
@@ -540,7 +698,7 @@ Public Class Form1
 
     Private Shared Async Function ExecuteJobAsync(targets As TargetVolume(), entries As List(Of CopyEntry), system As String,
                                                    label As String, formatOnly As Boolean, concurrency As Integer,
-                                                   progress As IProgress(Of String), completed As IProgress(Of Integer),
+                                                   progress As JobProgress,
                                                    token As CancellationToken) As Task(Of String())
         Using formatGate As New SemaphoreSlim(1), workGate As New SemaphoreSlim(concurrency)
             Dim volumeIds As New HashSet(Of String)(targets.Select(Function(target) target.VolumePath), PathComparer)
@@ -548,7 +706,7 @@ Public Class Form1
             For Each target In targets
                 Dim targetForTask = target
                 tasks.Add(Task.Run(Function() ProcessVolumeAsync(targetForTask, entries, volumeIds, system, label,
-                                                                formatOnly, formatGate, workGate, progress, completed, token)))
+                                                                formatOnly, formatGate, workGate, progress, token)))
             Next
             Return Await Task.WhenAll(tasks).ConfigureAwait(False)
         End Using
@@ -557,7 +715,7 @@ Public Class Form1
     Private Shared Async Function ProcessVolumeAsync(target As TargetVolume, entries As List(Of CopyEntry),
                                                       volumeIds As HashSet(Of String), system As String, label As String,
                                                       formatOnly As Boolean, formatGate As SemaphoreSlim, workGate As SemaphoreSlim,
-                                                      progress As IProgress(Of String), completed As IProgress(Of Integer),
+                                                      progress As JobProgress,
                                                       token As CancellationToken) As Task(Of String)
         Dim stage = "Before format"
         Dim formatStarted = False
@@ -582,7 +740,7 @@ Public Class Form1
                     Dim arguments = volumeArg & " /FS:" & FormatToken(system) & " /Q /Y"
                     token.ThrowIfCancellationRequested()
                     stage = "Format"
-                    progress.Report("Formatting " & target.Root)
+                    progress.SetStage(target.Root, "Formatting")
                     Using formatter As Process = Process.Start(New ProcessStartInfo(program, arguments) With {
                         .UseShellExecute = False, .CreateNoWindow = True, .RedirectStandardInput = True
                     })
@@ -600,15 +758,20 @@ Public Class Form1
 
                 token.ThrowIfCancellationRequested()
                 stage = "Label"
+                progress.SetStage(target.Root, "Labeling")
                 CheckTarget(target, False)
                 If label.Length > 0 Then NativeVolume.ApplyLabel(target.VolumePath, label)
-                If formatOnly Then Return target.ToString() & ": formatted successfully."
+                progress.MarkFormatted(target.Root)
+                If formatOnly Then
+                    progress.MarkSucceeded(target.Root)
+                    Return target.ToString() & ": formatted successfully."
+                End If
 
                 stage = "Copy"
                 Dim drive As New DriveInfo(target.Root)
                 Dim required = entries.Where(Function(entry) Not entry.IsDirectory).Sum(Function(entry) entry.Length)
                 If required > drive.AvailableFreeSpace Then Throw New IOException("There is not enough free space after formatting.")
-                progress.Report("Copying to " & target.Root)
+                progress.SetStage(target.Root, "Copying")
                 For Each entry In entries
                     token.ThrowIfCancellationRequested()
                     CheckTarget(target, False)
@@ -620,10 +783,17 @@ Public Class Form1
                         If New FileInfo(entry.Source).Length <> entry.Length Then
                             Throw New IOException("A source file changed after confirmation: " & entry.Source)
                         End If
-                        NativeVolume.CopySafely(entry.Source, destination, token)
-                        copied += 1
+                        Try
+                            NativeVolume.CopySafely(entry.Source, destination, token,
+                                Sub(transferred) progress.ReportBytes(target.Root, Math.Min(entry.Length, transferred)))
+                            progress.CommitFile(target.Root, entry.Length)
+                            copied += 1
+                        Finally
+                            progress.ReportBytes(target.Root, 0L)
+                        End Try
                     End If
                 Next
+                progress.MarkSucceeded(target.Root)
                 Return target.ToString() & ": formatted and copied " & copied & " file(s)."
             Finally
                 workGate.Release()
@@ -636,7 +806,7 @@ Public Class Form1
                            If(formatStarted, "format started; drive contents may have changed", "format not started"))
             Return target.ToString() & ": " & stage & " failed (" & state & "). " & ex.Message
         Finally
-            completed.Report(1)
+            progress.SetStage(target.Root, "")
         End Try
     End Function
 
@@ -711,7 +881,8 @@ Public Class Form1
             If Not CreateDirectoryW(path, IntPtr.Zero) Then Throw New Win32Exception()
         End Sub
 
-        Public Shared Sub CopySafely(source As String, destination As String, token As CancellationToken)
+        Public Shared Sub CopySafely(source As String, destination As String, token As CancellationToken,
+                                     reportTransferred As Action(Of Long))
             Dim separator = destination.LastIndexOf("\"c)
             Dim temporaryPath = destination.Substring(0, separator + 1) & ".usb-copier-" & Guid.NewGuid().ToString("N") & ".partial"
             Dim shouldClean As Boolean = False
@@ -720,7 +891,9 @@ Public Class Form1
                 ' COPY_FILE_FAIL_IF_EXISTS. The callback's PROGRESS_CANCEL asks Windows to delete its partial copy.
                 Dim callback As CopyProgress = Function(total, transferred, streamSize, streamTransferred, streamNumber,
                                                        callbackReason, sourceFile, destinationFile, data)
-                                                   Return If(token.IsCancellationRequested, 1UI, 0UI)
+                                                   If token.IsCancellationRequested Then Return 1UI
+                                                   reportTransferred(transferred)
+                                                   Return 0UI
                                                End Function
                 If Not CopyFileExW(source, temporaryPath, callback, IntPtr.Zero, IntPtr.Zero, 1UI) Then
                     Dim errorCode = Marshal.GetLastWin32Error()

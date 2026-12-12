@@ -18,7 +18,7 @@ function Check-Layout {
     Layout-Tree $form
     $names = @('SourceButton','AddFolderButton','RemoveSourceButton','ClearSourcesButton',
         'SourceList','FileSystemLabel','FileSystemComboBox','LabelLabel','LabelTextBox','RefreshDrivesButton',
-        'DestinationCheckedListBox','ConcurrencyTopLabel','ConcurrencyComboBox','AlertButton',
+        'SelectAllDrivesButton','DestinationCheckedListBox','ConcurrencyTopLabel','ConcurrencyComboBox','AlertButton',
         'ProgressLabel','ProgressMeasure','ProgressBar','FormatSummary','CancelJobButton','FormatOnlyButton','CopyButton')
     foreach ($name in $names) {
         $control = Find-Control $name
@@ -32,6 +32,16 @@ function Check-Layout {
                 throw "$name is smaller than its caption at $($form.Size): $($control.Size) instead of $preferred"
             }
         }
+    }
+    $selectDrives = Find-Control 'SelectAllDrivesButton'
+    $refreshDrives = Find-Control 'RefreshDrivesButton'
+    $driveList = Find-Control 'DestinationCheckedListBox'
+    $driveRow = $selectDrives.Parent
+    if ($driveRow -ne $refreshDrives.Parent -or $driveRow.Parent -ne $driveList.Parent -or
+        $selectDrives.Top -ne $refreshDrives.Top -or $selectDrives.Bottom -ne $refreshDrives.Bottom -or
+        ($driveRow.Left + $selectDrives.Left) -ne $driveList.Left -or
+        ($driveRow.Left + $refreshDrives.Right) -ne $driveList.Right -or $driveRow.Bottom -gt $driveList.Top) {
+        throw "Drive buttons are not aligned with each other and the drive list at $($form.Size)."
     }
     $settings = @('ConcurrencyTopLabel','ConcurrencyComboBox','AlertButton') | ForEach-Object { Find-Control $_ }
     $actions = @('CancelJobButton','FormatOnlyButton','CopyButton') | ForEach-Object { Find-Control $_ }
@@ -78,6 +88,29 @@ try {
     $bar = Find-Control 'ProgressBar'
     $measure = Find-Control 'ProgressMeasure'
     Check-Layout
+    $selectDrives = Find-Control 'SelectAllDrivesButton'
+    $driveList = Find-Control 'DestinationCheckedListBox'
+    $toggleSelection = $formType.GetMethod('ToggleDriveSelection', [Reflection.BindingFlags]'Instance, NonPublic')
+    $syncSelection = $formType.GetMethod('UpdateDriveSelectionButton', [Reflection.BindingFlags]'Instance, NonPublic')
+    if ($selectDrives.Enabled) { throw 'Select all must be disabled with no drives.' }
+    1..20 | ForEach-Object { $null = $driveList.Items.Add("Synthetic drive $_", $false) }
+    $null = $syncSelection.Invoke($form, [object[]]@(0))
+    if (-not $selectDrives.Enabled -or $driveList.CheckedItems.Count -ne 0) { throw 'Mock drives must start unchecked.' }
+    Check-Layout
+    $originalSelectBounds = $selectDrives.Bounds
+    $null = $toggleSelection.Invoke($form, [object[]]@($selectDrives, [EventArgs]::Empty))
+    Check-Layout
+    if ($driveList.CheckedItems.Count -ne 20 -or $selectDrives.Text -ne 'Clear selection' -or
+        $selectDrives.Bounds -ne $originalSelectBounds) { throw 'Select all failed or the button resized.' }
+    $driveList.SetItemChecked(0, $false)
+    if ($selectDrives.Text -ne 'Select all drives') { throw 'Manual uncheck did not reset the caption.' }
+    $driveList.SetItemChecked(0, $true)
+    if ($selectDrives.Text -ne 'Clear selection') { throw 'Manual recheck did not update the caption.' }
+    $null = $toggleSelection.Invoke($form, [object[]]@($selectDrives, [EventArgs]::Empty))
+    if ($driveList.CheckedItems.Count -ne 0 -or $selectDrives.Text -ne 'Select all drives') { throw 'Clear selection failed.' }
+    $driveList.Items.Clear()
+    $null = $syncSelection.Invoke($form, [object[]]@(0))
+    if ($selectDrives.Enabled) { throw 'Empty list must disable Select all.' }
     $progressPane = Find-Control 'ProgressPane'
     $controlsPane = Find-Control 'ControlsPane'
     if ($progressPane.Parent -ne $controlsPane.Parent -or $progressPane.Right -ge $controlsPane.Left -or

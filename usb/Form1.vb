@@ -24,7 +24,7 @@ Public Class Form1
     Private ReadOnly removeButton As New Button()
     Private ReadOnly clearButton As New Button()
     Private ReadOnly formatOnlyButton As New Button()
-    Private ReadOnly cancelButton As New Button()
+    Private ReadOnly cancelJobButton As New Button()
     Private currentJob As CancellationTokenSource
     Private alert As Boolean
     Private Shared ReadOnly PathComparer As StringComparer = StringComparer.OrdinalIgnoreCase
@@ -109,10 +109,10 @@ Public Class Form1
         CopyButton.Text = "Format && Copy"
         CopyButton.Font = New Font("Tahoma", 10.0F)
         ConfigureButton(formatOnlyButton, "Format only", 427, 406, 90, 27)
-        ConfigureButton(cancelButton, "Cancel", 325, 406, 90, 27)
-        Controls.AddRange(New Control() {formatOnlyButton, cancelButton})
+        ConfigureButton(cancelJobButton, "Cancel", 325, 406, 90, 27)
+        Controls.AddRange(New Control() {formatOnlyButton, cancelJobButton})
         ClientSize = New Size(ClientSize.Width, 444)
-        cancelButton.Enabled = False
+        cancelJobButton.Enabled = False
         DestinationCheckedListBox.CheckOnClick = True
         FileSystemComboBox.DropDownStyle = ComboBoxStyle.DropDownList
         ConcurrencyComboBox.DropDownStyle = ComboBoxStyle.DropDownList
@@ -120,7 +120,7 @@ Public Class Form1
         AddHandler removeButton.Click, AddressOf RemoveSources
         AddHandler clearButton.Click, AddressOf ClearSources
         AddHandler formatOnlyButton.Click, AddressOf FormatOnly
-        AddHandler cancelButton.Click, AddressOf CancelJob
+        AddHandler cancelJobButton.Click, AddressOf CancelJob
     End Sub
 
     Private Shared Sub ConfigureButton(button As Button, caption As String, x As Integer, y As Integer, width As Integer, height As Integer)
@@ -206,7 +206,7 @@ Public Class Form1
     Private Sub CancelJob(sender As Object, e As EventArgs)
         If currentJob Is Nothing Then Return
         currentJob.Cancel()
-        cancelButton.Enabled = False
+        cancelJobButton.Enabled = False
         ProgressLabel.Text = "Canceling..."
     End Sub
 
@@ -220,7 +220,7 @@ Public Class Form1
         For Each control In New Control() {SourceGroupBox, DestinationGroupBox, ConcurrencyComboBox, CopyButton, formatOnlyButton}
             control.Enabled = Not running
         Next
-        cancelButton.Enabled = running
+        cancelJobButton.Enabled = running
     End Sub
 
     Private Async Function RunJobAsync(formatOnly As Boolean) As Task
@@ -459,15 +459,15 @@ Public Class Form1
                     token.ThrowIfCancellationRequested()
                     stage = "Format"
                     progress.Report("Formatting " & target.Root)
-                    Using process = Process.Start(New ProcessStartInfo(program, arguments) With {
+                    Using formatter As Process = Process.Start(New ProcessStartInfo(program, arguments) With {
                         .UseShellExecute = False, .CreateNoWindow = True, .RedirectStandardInput = True
                     })
-                        If process Is Nothing Then Throw New IOException("Windows could not start format.")
+                        If formatter Is Nothing Then Throw New IOException("Windows could not start format.")
                         formatStarted = True
-                        process.StandardInput.Close()
+                        formatter.StandardInput.Close()
                         ' Do not kill an in-flight format on cancellation.
-                        process.WaitForExit()
-                        If process.ExitCode <> 0 Then Throw New IOException("Windows format returned " & process.ExitCode & ".")
+                        formatter.WaitForExit()
+                        If formatter.ExitCode <> 0 Then Throw New IOException("Windows format returned " & formatter.ExitCode & ".")
                         formatted = True
                     End Using
                 Finally
@@ -593,7 +593,7 @@ Public Class Form1
 
         Public Shared Sub CopySafely(source As String, destination As String, token As CancellationToken)
             Dim separator = destination.LastIndexOf("\"c)
-            Dim partial = destination.Substring(0, separator + 1) & ".usb-copier-" & Guid.NewGuid().ToString("N") & ".partial"
+            Dim temporaryPath = destination.Substring(0, separator + 1) & ".usb-copier-" & Guid.NewGuid().ToString("N") & ".partial"
             Dim shouldClean As Boolean = False
             token.ThrowIfCancellationRequested()
             Try
@@ -602,7 +602,7 @@ Public Class Form1
                                                        callbackReason, sourceFile, destinationFile, data)
                                                    Return If(token.IsCancellationRequested, 1UI, 0UI)
                                                End Function
-                If Not CopyFileExW(source, partial, callback, IntPtr.Zero, IntPtr.Zero, 1UI) Then
+                If Not CopyFileExW(source, temporaryPath, callback, IntPtr.Zero, IntPtr.Zero, 1UI) Then
                     Dim errorCode = Marshal.GetLastWin32Error()
                     shouldClean = errorCode <> 80 AndAlso errorCode <> 183
                     token.ThrowIfCancellationRequested()
@@ -611,18 +611,18 @@ Public Class Form1
                 shouldClean = True
                 token.ThrowIfCancellationRequested()
                 ' No overwrite: a late collision fails rather than replacing data.
-                If Not MoveFileExW(partial, destination, 0UI) Then Throw New Win32Exception()
+                If Not MoveFileExW(temporaryPath, destination, 0UI) Then Throw New Win32Exception()
                 shouldClean = False
             Finally
-                If shouldClean AndAlso Not DeleteFileW(partial) Then
+                If shouldClean AndAlso Not DeleteFileW(temporaryPath) Then
                     Dim errorCode = Marshal.GetLastWin32Error()
                     If errorCode <> 2 AndAlso errorCode <> 3 Then
                         ' A copied read-only attribute can prevent cleanup.
-                        SetFileAttributesW(partial, 128UI)
-                        If Not DeleteFileW(partial) Then
+                        SetFileAttributesW(temporaryPath, 128UI)
+                        If Not DeleteFileW(temporaryPath) Then
                             errorCode = Marshal.GetLastWin32Error()
                             If errorCode <> 2 AndAlso errorCode <> 3 Then
-                                Throw New IOException("A partial file could not be removed: " & partial)
+                                Throw New IOException("A partial file could not be removed: " & temporaryPath)
                             End If
                         End If
                     End If

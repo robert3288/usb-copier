@@ -15,6 +15,6 @@ Only directly accessible local sources and ready Windows removable volumes are s
 
 ## Build and test
 
-Build `usb.sln` in Visual Studio with the .NET desktop development workload and .NET Framework 4.8 targeting pack, or run `msbuild usb.sln /p:Configuration=Release` from a Visual Studio Developer Command Prompt.
+Build `usb.sln` in Visual Studio with the .NET desktop development workload and .NET Framework 4.8 targeting pack, or run `msbuild usb.sln /p:Configuration=Release /p:GenerateManifests=false /p:SignManifests=false` from a Visual Studio Developer Command Prompt. The command builds the executable without the original ClickOnce signing certificate. The Windows workflow runs a source-planning test without touching removable drives.
 
 Do not test formatting on a drive with data you need. Unplug other removable drives and use only blank, disposable test USB drives. Before accepting formatting changes, check that **No** does not erase anything, **Format & Copy** with no sources is blocked, and a checked drive unplugged before confirmation is not replaced by another drive. Then test nested and empty folders, a label containing `&` and `^`, **Format only**, cancellation during copy and during a format, and the final per-drive status. Verify the resulting contents and label independently in File Explorer.

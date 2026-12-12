@@ -11,4 +11,7 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       - uses: microsoft/setup-msbuild@v2
-      - run: msbuild usb.sln /m /p:Configuration=Release
+      - run: msbuild usb.sln /m /p:Configuration=Release /p:GenerateManifests=false /p:SignManifests=false
+      - name: Test source preflight without formatting any drives
+        shell: powershell
+        run: ./tests/source-preflight.ps1

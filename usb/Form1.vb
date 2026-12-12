@@ -103,7 +103,7 @@ Public Class Form1
         Dim window = NewGrid(1, 5)
         window.Name = "MainLayout"
         window.Dock = DockStyle.Fill
-        window.Padding = New Padding(16)
+        window.Padding = New Padding(16, 16, 16, 8)
         window.ColumnStyles.Add(New ColumnStyle(SizeType.Percent, 100.0F))
         window.RowStyles.Add(New RowStyle(SizeType.Percent, 47.0F))
         window.RowStyles.Add(New RowStyle(SizeType.Percent, 53.0F))
@@ -181,13 +181,12 @@ Public Class Form1
         destinationLayout.Controls.Add(DestinationCheckedListBox, 0, 1)
         destinationLayout.SetColumnSpan(DestinationCheckedListBox, 5)
 
-        Dim preferences = NewGrid(4, 1)
+        Dim preferences = NewGrid(3, 1)
         preferences.AutoSize = True
         preferences.RowStyles.Add(New RowStyle(SizeType.AutoSize))
         preferences.ColumnStyles.Add(New ColumnStyle(SizeType.AutoSize))
         preferences.ColumnStyles.Add(New ColumnStyle(SizeType.AutoSize))
         preferences.ColumnStyles.Add(New ColumnStyle(SizeType.Percent, 100.0F))
-        preferences.ColumnStyles.Add(New ColumnStyle(SizeType.AutoSize))
         window.Controls.Add(preferences, 0, 2)
         ConcurrencyTopLabel.Anchor = AnchorStyles.Left
         ConcurrencyTopLabel.Margin = New Padding(0, 0, 8, 0)
@@ -196,21 +195,23 @@ Public Class Form1
         preferences.Controls.Add(ConcurrencyTopLabel, 0, 0)
         preferences.Controls.Add(ConcurrencyComboBox, 1, 0)
         ConfigureButton(AlertButton, "Sound: off", 106)
+        AlertButton.Anchor = AnchorStyles.Left
+        AlertButton.Margin = New Padding(10, 0, 0, 0)
         ToolTip1.SetToolTip(AlertButton, "Play a sound when the job is finished")
-        preferences.Controls.Add(AlertButton, 3, 0)
+        preferences.Controls.Add(AlertButton, 2, 0)
 
-        Dim statusLayout = NewGrid(2, 3)
+        Dim statusLayout = NewGrid(2, 2)
         statusLayout.AutoSize = True
-        statusLayout.Margin = New Padding(0, 8, 0, 10)
+        statusLayout.Margin = New Padding(0, 3, 0, 4)
         statusLayout.ColumnStyles.Add(New ColumnStyle(SizeType.Percent, 100.0F))
         statusLayout.ColumnStyles.Add(New ColumnStyle(SizeType.AutoSize))
-        For index As Integer = 0 To 2
-            statusLayout.RowStyles.Add(New RowStyle(SizeType.AutoSize))
-        Next
+        statusLayout.RowStyles.Add(New RowStyle(SizeType.AutoSize))
+        statusLayout.RowStyles.Add(New RowStyle(SizeType.AutoSize))
         ProgressLabel.Margin = New Padding(0, 0, 0, 4)
         progressMeasure.Margin = New Padding(12, 0, 0, 4)
         progressMeasure.Anchor = AnchorStyles.Right
-        formatSummary.Margin = New Padding(0, 4, 0, 0)
+        formatSummary.Margin = New Padding(0, 0, 8, 0)
+        formatSummary.Anchor = AnchorStyles.Left
         ProgressBar.Dock = DockStyle.Fill
         ProgressBar.MinimumSize = New Size(0, 16)
         ProgressBar.Margin = New Padding(0)
@@ -219,8 +220,6 @@ Public Class Form1
         statusLayout.Controls.Add(progressMeasure, 1, 0)
         statusLayout.Controls.Add(ProgressBar, 0, 1)
         statusLayout.SetColumnSpan(ProgressBar, 2)
-        statusLayout.Controls.Add(formatSummary, 0, 2)
-        statusLayout.SetColumnSpan(formatSummary, 2)
         window.Controls.Add(statusLayout, 0, 3)
 
         Dim operations = NewGrid(4, 1)
@@ -236,6 +235,7 @@ Public Class Form1
         cancelJobButton.Name = "CancelJobButton"
         formatOnlyButton.Name = "FormatOnlyButton"
         cancelJobButton.Enabled = False
+        operations.Controls.Add(formatSummary, 0, 0)
         operations.Controls.Add(cancelJobButton, 1, 0)
         operations.Controls.Add(formatOnlyButton, 2, 0)
         operations.Controls.Add(CopyButton, 3, 0)
@@ -505,8 +505,18 @@ Public Class Form1
         Private Function DescribeStage(stage As String) As String
             Dim roots = drives.Where(Function(entry) entry.Value.Stage = stage).
                 Select(Function(entry) entry.Key.TrimEnd("\"c)).OrderBy(Function(root) root, PathComparer).ToArray()
-            If roots.Length = 0 Then Return ""
-            Return roots(0) & If(roots.Length > 1, " (+" & (roots.Length - 1) & ")", "")
+            Select Case roots.Length
+                Case 0
+                    Return ""
+                Case 1
+                    Return roots(0)
+                Case 2
+                    Return roots(0) & " and " & roots(1)
+                Case 3
+                    Return roots(0) & ", " & roots(1) & ", and " & roots(2)
+                Case Else
+                    Return roots.Length.ToString(CultureInfo.CurrentCulture) & " drives"
+            End Select
         End Function
     End Class
 
@@ -570,22 +580,55 @@ Public Class Form1
     End Function
 
     Private Sub ShowResults(results As IEnumerable(Of String))
-        Using report As New Form() With {
-            .Text = "USB Copier results", .StartPosition = FormStartPosition.CenterParent,
-            .ClientSize = New Size(640, 360), .MinimizeBox = False, .MaximizeBox = False
-        }
-            Dim content As New TextBox() With {
-                .Multiline = True, .ReadOnly = True, .Dock = DockStyle.Fill, .ScrollBars = ScrollBars.Vertical,
-                .Text = String.Join(Environment.NewLine & Environment.NewLine, results)
-            }
-            Dim closeReport As New Button() With {.Text = "Close", .Dock = DockStyle.Bottom, .DialogResult = DialogResult.OK}
-            report.Controls.Add(content)
-            report.Controls.Add(closeReport)
-            report.AcceptButton = closeReport
-            report.CancelButton = closeReport
+        Using report = BuildResultsDialog(results)
             report.ShowDialog(Me)
         End Using
     End Sub
+
+    Private Function BuildResultsDialog(results As IEnumerable(Of String)) As Form
+        Dim report As New Form() With {
+            .Text = "USB Copier Results", .Icon = Me.Icon, .ShowIcon = True, .ShowInTaskbar = False,
+            .StartPosition = FormStartPosition.CenterParent, .AutoScaleDimensions = New SizeF(96.0F, 96.0F),
+            .AutoScaleMode = AutoScaleMode.Dpi, .ClientSize = New Size(640, 360),
+            .MinimumSize = New Size(460, 260), .MinimizeBox = False, .MaximizeBox = False
+        }
+        Dim contentFont As New Font(Me.Font.FontFamily, 11.0F, FontStyle.Regular, GraphicsUnit.Point)
+        Dim closeFont As New Font(Me.Font.FontFamily, 12.0F, FontStyle.Regular, GraphicsUnit.Point)
+        AddHandler report.Disposed, Sub(sender, e)
+                                        contentFont.Dispose()
+                                        closeFont.Dispose()
+                                    End Sub
+
+        Dim layout = NewGrid(1, 2)
+        layout.Padding = New Padding(12)
+        layout.ColumnStyles.Add(New ColumnStyle(SizeType.Percent, 100.0F))
+        layout.RowStyles.Add(New RowStyle(SizeType.Percent, 100.0F))
+        layout.RowStyles.Add(New RowStyle(SizeType.AutoSize))
+        Dim content As New TextBox() With {
+            .Name = "ResultsText", .Font = contentFont, .Multiline = True, .ReadOnly = True,
+            .Dock = DockStyle.Fill, .Margin = New Padding(0), .ScrollBars = ScrollBars.Vertical,
+            .Text = String.Join(Environment.NewLine & Environment.NewLine, results)
+        }
+        Dim footer As New FlowLayoutPanel() With {
+            .Dock = DockStyle.Fill, .AutoSize = True, .AutoSizeMode = AutoSizeMode.GrowAndShrink,
+            .FlowDirection = FlowDirection.RightToLeft, .WrapContents = False,
+            .Margin = New Padding(0), .Padding = New Padding(0, 10, 0, 0)
+        }
+        Dim closeReport As New Button() With {
+            .Name = "CloseResults", .Text = "Close", .Font = closeFont,
+            .AutoSize = True, .AutoSizeMode = AutoSizeMode.GrowAndShrink,
+            .MinimumSize = New Size(96, 36), .Margin = New Padding(0), .Padding = New Padding(12, 3, 12, 3),
+            .UseVisualStyleBackColor = True, .DialogResult = DialogResult.OK
+        }
+        footer.Controls.Add(closeReport)
+        layout.Controls.Add(content, 0, 0)
+        layout.Controls.Add(footer, 0, 1)
+        report.Controls.Add(layout)
+        report.AcceptButton = closeReport
+        report.CancelButton = closeReport
+        report.ActiveControl = closeReport
+        Return report
+    End Function
 
     Private Shared Function Preflight(targets As TargetVolume(), sourcePaths As String(), system As String, label As String,
                                       formatOnly As Boolean, token As CancellationToken) As List(Of CopyEntry)

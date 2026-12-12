@@ -42,8 +42,11 @@ try {
     Verify $status.Text 'Copying to D: · Formatting E:' 'Formatting and copying can be displayed together'
     Verify $summary.Text 'Drives formatted: 1 of 2' 'Formatted drive count is separate'
     $job.CommitFile('D:\', [long] 3200)
+    $job.SetStage('E:\', 'Copying')
     $job.ReportBytes('E:\', [long] 400)
     Render $job
+    Verify $status.Text 'Copying to D: and E:' 'Name both copying drives without a count shortcut'
+    $job.SetStage('E:\', 'Formatting')
     Verify $bar.Value 450 'Bytes are aggregated across drives without counting committed files twice'
     $job.ReportBytes('E:\', [long] 0)
     Render $job $true $true

@@ -15,3 +15,10 @@ jobs:
       - name: Test source preflight without formatting any drives
         shell: powershell
         run: ./tests/source-preflight.ps1
+      - name: Upload unsigned test executable (not a release)
+        uses: actions/upload-artifact@v4
+        with:
+          name: usb-copier-windows-test
+          path: usb/bin/Release/usb-copier.exe
+          if-no-files-found: error
+          retention-days: 7

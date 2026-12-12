@@ -1,0 +1,28 @@
+name: Windows build
+on:
+  pull_request:
+permissions:
+  contents: read
+jobs:
+  build:
+    runs-on: windows-2022
+    steps:
+      - uses: actions/checkout@v4
+      - uses: microsoft/setup-msbuild@v2
+      - run: msbuild usb.sln /m /p:Configuration=Release /p:GenerateManifests=false /p:SignManifests=false
+      - name: Test source preflight without formatting any drives
+        shell: powershell
+        run: ./tests/source-preflight.ps1
+      - name: Check the window layout without starting a USB job
+        shell: powershell
+        run: ./tests/window-layout.ps1
+      - name: Test combined job progress without touching USB drives
+        shell: powershell
+        run: ./tests/job-progress.ps1
+      - name: Upload unsigned test executable (not a release)
+        uses: actions/upload-artifact@v4
+        with:
+          name: usb-copier-windows-test
+          path: usb/bin/Release/usb-copier.exe
+          if-no-files-found: error
+          retention-days: 7

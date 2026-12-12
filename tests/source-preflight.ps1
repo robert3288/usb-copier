@@ -3,16 +3,16 @@ $project = Split-Path -Parent $PSScriptRoot
 $appPath = Join-Path $project 'usb\bin\Release\usb-copier.exe'
 $assembly = [Reflection.Assembly]::LoadFrom($appPath)
 $form = $assembly.GetType('usb.Form1', $true)
-$targetType = $form.GetNestedType('TargetVolume', 'NonPublic')
-$preflight = $form.GetMethod('Preflight', 'Static,NonPublic')
+$targetType = $form.GetNestedType('TargetVolume', [Reflection.BindingFlags]::NonPublic)
+$preflight = $form.GetMethod('Preflight', [Reflection.BindingFlags]'Static, NonPublic')
 
-function Get-Plan([string[]] $Sources, [bool] $FormatOnly = $false) {
+function Get-Plan([string[]] $Sources, [switch] $FormatOnly) {
     $inputs = [object[]]::new(6)
     $inputs[0] = [Array]::CreateInstance($targetType, 0)
     $inputs[1] = $Sources
     $inputs[2] = 'NTFS'
     $inputs[3] = 'A&^'
-    $inputs[4] = $FormatOnly
+    $inputs[4] = [bool] $FormatOnly
     $inputs[5] = [Threading.CancellationToken]::None
     $preflight.Invoke($null, $inputs)
 }

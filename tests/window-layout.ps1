@@ -33,6 +33,21 @@ function Check-Layout {
             }
         }
     }
+    $settings = @('ConcurrencyTopLabel','ConcurrencyComboBox','AlertButton') | ForEach-Object { Find-Control $_ }
+    $actions = @('CancelJobButton','FormatOnlyButton','CopyButton') | ForEach-Object { Find-Control $_ }
+    $rowCenter = $settings[2].Top + ($settings[2].Height / 2.0)
+    foreach ($control in $settings) {
+        if ($control.Parent -ne $settings[2].Parent -or
+            [Math]::Abs($control.Top + ($control.Height / 2.0) - $rowCenter) -gt 1.0) {
+            throw "$($control.Name) is not vertically centered in the settings row at $($form.Size)."
+        }
+    }
+    $settingsBottom = ($settings | ForEach-Object { $_.Parent.Top + $_.Bottom } | Measure-Object -Maximum).Maximum
+    foreach ($button in $actions) {
+        if (($button.Parent.Top + $button.Top - $settingsBottom) -lt 8) {
+            throw "$($button.Name) needs more separation below the settings row at $($form.Size)."
+        }
+    }
     foreach ($group in @(
         @('SourceButton','AddFolderButton','RemoveSourceButton','ClearSourcesButton'),
         @('FileSystemLabel','FileSystemComboBox','LabelLabel','LabelTextBox','RefreshDrivesButton'),

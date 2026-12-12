@@ -236,10 +236,17 @@ Public Class Form1
         controlsPane.RowStyles.Add(New RowStyle(SizeType.AutoSize))
         controlsPane.RowStyles.Add(New RowStyle(SizeType.AutoSize))
 
-        Dim settings As New FlowLayoutPanel() With {
-            .Name = "FooterSettings", .AutoSize = True, .AutoSizeMode = AutoSizeMode.GrowAndShrink,
-            .Dock = DockStyle.Fill, .WrapContents = False, .Margin = New Padding(0, 0, 0, 4)
-        }
+        ' An auto-sized grid centers the native-height combo box, label and button on the same row.
+        Dim settings = NewGrid(3, 1)
+        settings.Name = "FooterSettings"
+        settings.AutoSize = True
+        settings.AutoSizeMode = AutoSizeMode.GrowAndShrink
+        settings.Margin = New Padding(0, 0, 0, 10)
+        For column As Integer = 0 To 2
+            settings.ColumnStyles.Add(New ColumnStyle(SizeType.AutoSize))
+        Next
+        settings.RowStyles.Add(New RowStyle(SizeType.AutoSize))
+        ConcurrencyTopLabel.Text = "Drives at &once:"
         ConcurrencyTopLabel.Anchor = AnchorStyles.Left
         ConcurrencyTopLabel.Margin = New Padding(0, 0, 6, 0)
         ConcurrencyComboBox.Width = 64
@@ -249,9 +256,12 @@ Public Class Form1
         ConfigureButton(AlertButton, "Sound: off", 108)
         ' Reserve room for both captions but let the button grow with the font.
         AlertButton.MinimumSize = New Size(108, 36)
+        AlertButton.Anchor = AnchorStyles.Left
         AlertButton.Margin = New Padding(8, 0, 0, 0)
         ToolTip1.SetToolTip(AlertButton, "Play a sound when the job is finished")
-        settings.Controls.AddRange(New Control() {ConcurrencyTopLabel, ConcurrencyComboBox, AlertButton})
+        settings.Controls.Add(ConcurrencyTopLabel, 0, 0)
+        settings.Controls.Add(ConcurrencyComboBox, 1, 0)
+        settings.Controls.Add(AlertButton, 2, 0)
         controlsPane.Controls.Add(settings, 0, 0)
 
         Dim actions As New FlowLayoutPanel() With {

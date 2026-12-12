@@ -206,7 +206,7 @@ Public Class Form1
         ProgressLabel.MinimumSize = New Size(0, Math.Max(20, Font.Height))
         ProgressLabel.Margin = New Padding(0, 0, 0, 3)
         progressMeasure.Anchor = AnchorStyles.Right
-        progressMeasure.Margin = New Padding(8, 0, 0, 3)
+        progressMeasure.Margin = New Padding(8, 0, 3, 3)
         ProgressBar.Dock = DockStyle.Fill
         ProgressBar.MinimumSize = New Size(0, 16)
         ProgressBar.Margin = New Padding(0)
